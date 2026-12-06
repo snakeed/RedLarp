@@ -168,6 +168,12 @@ o commit, a base, as nossas mudanças, o rótulo de cache (FULL quando
 `crates/larp-shader`, `shader_cache.rs` ou `shaders/` mudaram desde a build
 anterior) e o SHA-256 do `larp.exe`.
 
+Build de teste com PRs de terceiros: branch `amd-<versão>-prs` a partir da
+`amd-<versão>`, um cherry-pick por commit do PR com o título
+`PR #N: <título original>` (dá para reverter um PR inteiro pelo número). O
+`package-test.sh` lista esses commits à parte, e `PACKAGE_NOTES=<arquivo>`
+acrescenta ao LEIA-ME as variáveis e o padrão de cada PR.
+
 ### 5. Publicar
 
 ```sh

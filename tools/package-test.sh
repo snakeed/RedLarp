@@ -8,6 +8,10 @@
 #   [previous-ref]  the build this one replaces, for the cache label
 #                   (default: the last -amd tag)
 #
+# PACKAGE_NOTES=<file> adds that file's text to the LEIA-ME. Commits titled
+# "PR #N: ..." (third-party PRs picked for a test build) are listed apart
+# from our own changes.
+#
 # Build first: cargo build --release -p larp, after removing
 # target/shader-replace when switching branches (build.rs does not delete
 # replacements a branch no longer has). Output: ../larp-amd-builds/<name>/.
@@ -39,7 +43,16 @@ if [ "$main_in" != "$(main_release origin/amd-test)" ]; then
 else
     base="so upstream amd-test ($amd); main ate $main_in, como na linha AMD do upstream"
 fi
-stack=$(git log --reverse --no-merges --format='  - %s' HEAD ^origin/amd-test ^origin/main | grep -v '^  - fork:' || true)
+stack=$(git log --reverse --no-merges --format='  - %s' HEAD ^origin/amd-test ^origin/main | grep -v -e '^  - fork:' -e '^  - PR #' || true)
+# Third-party upstream PRs picked for testing ("PR #N: <title>" commits),
+# one line per PR, with its first commit's title.
+prs=$(git log --reverse --no-merges --format='%s' HEAD ^origin/amd-test ^origin/main \
+    | sed -n 's/^PR #\([0-9]*\): \(.*\)/\1 \2/p' | awk '!seen[$1]++ { n = $1; $1 = ""; print "  - #" n ":" $0 }')
+# PACKAGE_NOTES=<file>: text added to the LEIA-ME as is (switches, tests).
+notes=
+if [ -n "${PACKAGE_NOTES:-}" ]; then
+    notes=$(cat "$PACKAGE_NOTES")
+fi
 
 out="$root/../larp-amd-builds/$name"
 rm -rf "$out"
@@ -54,7 +67,12 @@ Commit: $(git rev-parse --short HEAD) (branch $(git branch --show-current), code
 Base: $base
 Mudancas RedLarp:
 $stack
-
+${prs:+
+PRs de terceiros incluidos para teste (gamingwithhomie/larp):
+$prs
+}${notes:+
+$notes
+}
 Cache: $cache
 
 Instalar: extraia por cima de uma pasta Larp\\ AMD existente (substitui
