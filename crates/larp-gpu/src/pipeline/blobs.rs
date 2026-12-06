@@ -549,6 +549,7 @@ fn pipeline_in<T>(
     if WARMING.get().0 && store.is_some_and(|store| store.on_disk(name)) {
         WARMING.set((true, true));
         PASSED_OVER.fetch_add(1, Relaxed);
+        super::stats::created(usize::MAX, super::stats::Outcome::PassedOver, 0);
         return Err(windows::core::Error::from(windows::Win32::Foundation::E_ABORT));
     }
     let kind = KINDS.iter().position(|&k| k == kind).unwrap_or(KINDS.len() - 1);
@@ -563,6 +564,11 @@ fn pipeline_in<T>(
             match made {
                 Ok(pso) => {
                     COUNTS.with_blob[kind].add(created.elapsed());
+                    super::stats::created(
+                        kind,
+                        super::stats::Outcome::Loaded { us: created.elapsed().as_micros() as u64 },
+                        blob.len(),
+                    );
                     COUNTS.blob_bytes[kind].fetch_add(blob.len() as u64, Relaxed);
                     LOADED.fetch_add(1, Relaxed);
                     crate::host::trail(|| {
@@ -602,11 +608,19 @@ fn pipeline_in<T>(
             ("its blob damaged".to_owned(), true)
         }
     };
+    let why = if !replace { "no blob" } else if found.starts_with("its blob refused") { "refused" } else { "damaged" };
     let created = Instant::now();
     let pso = {
         let _call = call("make", name);
-        create(None)?
+        match create(None) {
+            Ok(pso) => pso,
+            Err(e) => {
+                super::stats::created(kind, super::stats::Outcome::Failed, 0);
+                return Err(e);
+            }
+        }
     };
+    let made_us = created.elapsed().as_micros() as u64;
     COUNTS.without[kind].add(created.elapsed());
     MADE.fetch_add(1, Relaxed);
     crate::host::trail(|| {
@@ -616,12 +630,20 @@ fn pipeline_in<T>(
             began.elapsed().as_secs_f64() * 1e3
         )
     });
-    let Some(store) = store else { return Ok(pso) };
+    let Some(store) = store else {
+        super::stats::created(kind, super::stats::Outcome::Made { us: made_us, why }, 0);
+        return Ok(pso);
+    };
     let asked = Instant::now();
     let getting = larp_tracy::zone!("pipeline blob: get from the host");
     let blob = cached_blob(&pso);
     drop(getting);
     COUNTS.get_blob.add(asked.elapsed());
+    super::stats::created(
+        kind,
+        super::stats::Outcome::Made { us: made_us, why },
+        blob.as_ref().map_or(0, |b| b.len()),
+    );
     match blob {
         Ok(blob) if !blob.is_empty() => keep(store, name, blob, replace),
         Ok(_) => {
