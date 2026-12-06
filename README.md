@@ -42,18 +42,34 @@ unless they also happen on larp's official build.
 Releases are test builds (`v<larp version>-amd-redlarp.<n>`): larp's
 `amd-test` branch plus every change listed under [Status](#status).
 
-The release is an **update**: a zip with only `bin\larp.exe`. Everything else
-(launch scripts, shader replacements, FSR/DLSS libraries) comes from larp's
-official AMD package, which these changes do not touch.
+The release is an **update** with the same layout as larp's official UPDATE
+zip: only `Larp\bin\larp.exe` changes. Everything else (launch scripts, shader
+replacements, FSR/DLSS libraries) comes from larp's official AMD package. It
+needs larp **v1.1.6-amd** underneath it, from
+[larp's v1.1.6-amd release](https://github.com/gamingwithhomie/larp/releases/tag/v1.1.6-amd).
 
-1. Install larp's official AMD build first:
-   [`larp-v1.1.6-windows-amd-FULL.zip`](https://github.com/gamingwithhomie/larp/releases/tag/v1.1.6-amd).
-   Configure it and check that it starts.
-2. Keep a copy of its `bin\larp.exe` (to go back).
-3. Extract the RedLarp zip over the same folder, replacing `bin\larp.exe`.
-4. Start it as before (`series-x.cmd` or `series-s.cmd`).
+**A. No larp yet (first install)**
+1. Extract `larp-v1.1.6-windows-amd-FULL.zip` anywhere (it makes a `Larp`
+   folder).
+2. Run `Larp\configure.cmd` and point it at your game folder.
+3. Start `Larp\series-x.cmd` or `series-s.cmd` once and check that it runs,
+   then go to **C**.
 
-To go back, put the copy of the official `bin\larp.exe` back.
+**B. larp older than v1.1.6-amd (v1.1.5-amd or earlier)**
+1. Extract `larp-v1.1.6-windows-amd-UPDATE.zip` over your existing `Larp`
+   folder (into the folder that holds `Larp\`), replacing files. It brings
+   the v1.1.6 shader replacements RedLarp needs; `options.ini`,
+   `controls.ini`, `cache\`, `data\` and `game-dir.txt` stay untouched.
+2. Start it once and check that it runs (the first launch recompiles
+   shaders), then go to **C**.
+
+**C. larp v1.1.6-amd installed**
+1. Keep a copy of `Larp\bin\larp.exe` (to go back).
+2. Extract the RedLarp zip into the folder that holds `Larp\`, replacing
+   `Larp\bin\larp.exe`. Nothing else changes.
+3. Start `series-x.cmd` / `series-s.cmd` as usual.
+
+To go back to larp's own build, put the copy of `larp.exe` back.
 
 Every release names the exact commit it was built from (tag
 `v1.1.7-amd-redlarp.1` and so on); the source is that tag, in this repository.
