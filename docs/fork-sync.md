@@ -173,6 +173,10 @@ Build de teste com PRs de terceiros: branch `amd-<versão>-prs` a partir da
 `PR #N: <título original>` (dá para reverter um PR inteiro pelo número). O
 `package-test.sh` lista esses commits à parte, e `PACKAGE_NOTES=<arquivo>`
 acrescenta ao LEIA-ME as variáveis e o padrão de cada PR.
+Um PR revertido na branch (`Revert "PR #N: ..."`) sai dessa lista. Com a
+base congelada numa tag enquanto a `amd-test` andou (regra 6), o script
+conta a pilha a partir da tag `-amd` da branch, não da `origin/amd-test`;
+`PACKAGE_BASE=<ref>` escolhe outra base.
 
 ### 5. Publicar
 

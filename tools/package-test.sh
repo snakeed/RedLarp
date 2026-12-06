@@ -10,7 +10,13 @@
 #
 # PACKAGE_NOTES=<file> adds that file's text to the LEIA-ME. Commits titled
 # "PR #N: ..." (third-party PRs picked for a test build) are listed apart
-# from our own changes.
+# from our own changes; a PR reverted in the branch ('Revert "PR #N: ...')
+# is left out of that list.
+#
+# The upstream base the LEIA-ME names and the stack is counted from:
+# origin/amd-test when the branch has it, else the -amd tag the branch is
+# built on (a base frozen at a tag while amd-test moved on, docs/fork-sync.md
+# rule 6). PACKAGE_BASE=<ref> overrides it.
 #
 # Build first: cargo build --release -p larp, after removing
 # target/shader-replace when switching branches (build.rs does not delete
@@ -33,21 +39,31 @@ else
     cache="FULL em relacao a $prev: o primeiro inicio recompila os shaders. Nao apague a pasta cache\\."
 fi
 
-amd=$(git describe --tags origin/amd-test 2>/dev/null || git rev-parse --short origin/amd-test)
+if [ -n "${PACKAGE_BASE:-}" ]; then
+    upstream=$PACKAGE_BASE
+elif git merge-base --is-ancestor origin/amd-test HEAD; then
+    upstream=origin/amd-test
+else
+    upstream=$(git describe --tags --abbrev=0 --match 'v*-amd' --match 'v*-amd.*' --exclude '*-redlarp*' HEAD)
+fi
+amd=$(git describe --tags "$upstream" 2>/dev/null || git rev-parse --short "$upstream")
 # The newest main release each side has: more in HEAD than in amd-test means
 # main was merged on top (the newer build).
 main_release() { git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' --exclude '*-*' "$1" 2>/dev/null || echo "?"; }
 main_in=$(main_release HEAD)
-if [ "$main_in" != "$(main_release origin/amd-test)" ]; then
+if [ "$main_in" != "$(main_release "$upstream")" ]; then
     base="upstream amd-test ($amd) + main $main_in (ainda sem -amd oficial)"
 else
     base="so upstream amd-test ($amd); main ate $main_in, como na linha AMD do upstream"
 fi
-stack=$(git log --reverse --no-merges --format='  - %s' HEAD ^origin/amd-test ^origin/main | grep -v -e '^  - fork:' -e '^  - PR #' || true)
+stack=$(git log --reverse --no-merges --format='  - %s' HEAD ^"$upstream" ^origin/main | grep -v -e '^  - fork:' -e '^  - PR #' || true)
 # Third-party upstream PRs picked for testing ("PR #N: <title>" commits),
 # one line per PR, with its first commit's title.
-prs=$(git log --reverse --no-merges --format='%s' HEAD ^origin/amd-test ^origin/main \
+prs=$(git log --reverse --no-merges --format='%s' HEAD ^"$upstream" ^origin/main \
     | sed -n 's/^PR #\([0-9]*\): \(.*\)/\1 \2/p' | awk '!seen[$1]++ { n = $1; $1 = ""; print "  - #" n ":" $0 }')
+for n in $(git log --no-merges --format='%s' HEAD ^"$upstream" ^origin/main | sed -n 's/^Revert "PR #\([0-9]*\):.*/\1/p'); do
+    prs=$(printf '%s\n' "$prs" | grep -v "^  - #$n:" || true)
+done
 # PACKAGE_NOTES=<file>: text added to the LEIA-ME as is (switches, tests).
 notes=
 if [ -n "${PACKAGE_NOTES:-}" ]; then
