@@ -26,6 +26,25 @@ Num clone novo: `git remote add redlarp-gh https://github.com/snakeed/RedLarp.gi
   `origin/main` têm.
   `git log --no-merges amd-<versão> ^origin/amd-test ^origin/main`.
 
+### Duas builds por versão
+
+O upstream lança a `main` (NVIDIA/Linux) antes da linha AMD: pode existir
+`v1.1.12` sem `v1.1.12-amd`. Por isso cada sincronização gera duas branches:
+
+| Branch | Base | Para quê |
+|---|---|---|
+| `amd-<última -amd>-amdtest` (ex.: `amd-1.1.11-amdtest`) | só `origin/amd-test` + a pilha (`SYNC_MAIN=0`) | Build conservadora: o que o upstream já testou em AMD. |
+| `amd-<última main>` (ex.: `amd-1.1.12`) | `origin/amd-test` + `origin/main` + a pilha | Build nova: inclui a `main` ainda não validada em AMD. |
+
+O nome da build diz isso: `v1.1.11-amd-redlarp-testN` para a conservadora,
+`v1.1.11-amd+1.1.12-redlarp-testN` para a nova. Nunca `v1.1.12-amd-...`
+enquanto o upstream não tiver lançado a `v1.1.12-amd`. Se um problema
+aparece só na nova, a causa está nos commits da `main`
+(`git log --no-merges origin/amd-test..origin/main`).
+
+Quando o upstream lança a `-amd` da mesma versão da `main`, as duas
+branches convergem e basta uma.
+
 ## Regras
 
 1. **Nunca fazer merge da `main` em cima da nossa branch.** A branch é
@@ -56,11 +75,14 @@ Lista a pilha e marca cada commit como `ours` (será reaplicado),
 `upstream has` (o upstream já tem; sai da pilha) ou `reverted in the stack`
 (commit e revert, os dois somem).
 
-### 2. Criar a branch da versão nova e reconstruir
+### 2. Criar as branches e reconstruir
 
 ```sh
 git switch -c amd-1.1.12 amd-1.1.11
-tools/sync-upstream.sh
+tools/sync-upstream.sh                        # amd-test + main + pilha
+
+git switch -c amd-1.1.11-amdtest amd-1.1.12
+SYNC_MAIN=0 tools/sync-upstream.sh            # só amd-test + pilha
 ```
 
 O script:
@@ -70,7 +92,7 @@ O script:
   que conflita quase sempre);
 - guarda a ponta antiga em `refs/sync-backup/<branch>/<data>`;
 - parte da `origin/amd-test`, faz merge da `origin/main` se a amd-test
-  estiver atrás, e reaplica a pilha;
+  estiver atrás (não com `SYNC_MAIN=0`), e reaplica a pilha;
 - roda `cargo test --workspace` (`SYNC_TEST=0` pula) e mostra o relatório.
 
 ### 3. Conflitos
@@ -108,14 +130,27 @@ Critérios usados até aqui:
   variável aparece dos dois lados, vale o texto do upstream, com as opções
   novas que a nossa mudança acrescenta.
 
-### 4. Publicar
+### 4. Compilar e empacotar
+
+```sh
+cargo build --release -p larp
+```
+
+O zip UPDATE leva `bin\larp.exe` (de `target/release/`) e
+`bin\shader-replace\` (de `target/shader-replace/`), mais um LEIA-ME com o
+commit, a base, o rótulo de cache (FULL se `crates/larp-shader`,
+`crates/larp-gpu/src/shader_cache.rs` ou `shaders/` mudaram desde a build
+anterior) e o SHA-256 do `larp.exe`. As builds ficam em
+`..\larp-amd-builds\<nome>\`, fora do repositório.
+
+### 5. Publicar
 
 ```sh
 git push -u codeberg amd-1.1.12
 git push fork amd-1.1.12
 ```
 
-### 5. Atualizar os PRs no upstream
+### 6. Atualizar os PRs no upstream
 
 ```sh
 gh pr list -R gamingwithhomie/larp --author @me --state open \
@@ -140,7 +175,7 @@ gh pr list -R gamingwithhomie/larp --author @me --state open \
   o título e a descrição do PR: `gh pr edit <n> -R gamingwithhomie/larp`.
 - Conferir de novo: todos `MERGEABLE`.
 
-### 6. Testar no jogo
+### 7. Testar no jogo
 
 Os testes não cobrem a GPU. Antes de divulgar a build, rodar numa placa
 AMD e olhar o `play.log`, principalmente o que mudou no upstream nessa
