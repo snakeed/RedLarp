@@ -1,0 +1,140 @@
+# Sincronizar o fork AMD com o LARP (procedimento padrão)
+
+Este fork (RedLarp) é o LARP do upstream com uma pilha pequena de mudanças
+nossas por cima. O objetivo é manter essa pilha o menor possível: tudo que é
+nosso vira pull request no upstream, e o que o upstream aceita sai da pilha.
+
+## Remotes
+
+| Remote       | Repositório                                  | Uso |
+|--------------|----------------------------------------------|-----|
+| `origin`     | `github.com/gamingwithhomie/larp`            | Upstream. Só leitura. |
+| `codeberg`   | `codeberg.org/snaked/RedLarp`                | Nossa branch publicada. |
+| `fork`       | `github.com/gabrielcorreabsb/larp`            | Cópia no GitHub. |
+| `redlarp-gh` | `github.com/snakeed/RedLarp`                 | Origem dos PRs abertos no upstream (`pr/*`). |
+
+Num clone novo: `git remote add redlarp-gh https://github.com/snakeed/RedLarp.git`.
+
+## Branches
+
+- **`amd-<versão>`** (ex.: `amd-1.1.12`): a nossa build. Sempre
+  `origin/amd-test` + `origin/main` (merge, quando a amd-test está atrás) +
+  a nossa pilha.
+- **`pr/<tema>`**: um PR no upstream cada. Um commit (ou poucos) em cima da
+  base do PR (`main` ou `amd-test`, a que o PR usa).
+- **A pilha**: os commits da `amd-<versão>` que nem `origin/amd-test` nem
+  `origin/main` têm.
+  `git log --no-merges amd-<versão> ^origin/amd-test ^origin/main`.
+
+## Regras
+
+1. **Nunca fazer merge da `main` em cima da nossa branch.** A branch é
+   refeita a partir do upstream e a pilha é reaplicada. Merges sucessivos já
+   perderam mudanças antes (o caso do `8d0aa67`).
+2. **Toda mudança nossa vira PR no upstream.** Desligada por padrão atrás de
+   uma variável `LARP_*`, documentada em `docs/environment-variables.md`, um
+   assunto por PR.
+3. **O título do commit é o identificador.** O mantenedor costuma recriar o
+   commit na `amd-test` com o mesmo título, então o patch muda e o título
+   não. O script detecta pelo título o que o upstream absorveu. Não mude o
+   título de um commit que já tem PR.
+4. **Commits só do fork** (este documento, o script) começam com `fork:` e
+   nunca viram PR.
+5. **Nada de push forçado em `amd-<versão>` já publicada.** Cada versão do
+   upstream ganha uma branch nova. Push forçado só em `pr/*`, com
+   `--force-with-lease`.
+
+## A cada versão nova do upstream
+
+### 1. Ver o que vai acontecer
+
+```sh
+tools/sync-upstream.sh --plan amd-1.1.11
+```
+
+Lista a pilha e marca cada commit como `ours` (será reaplicado),
+`upstream has` (o upstream já tem; sai da pilha) ou `reverted in the stack`
+(commit e revert, os dois somem).
+
+### 2. Criar a branch da versão nova e reconstruir
+
+```sh
+git switch -c amd-1.1.12 amd-1.1.11
+tools/sync-upstream.sh
+```
+
+O script:
+
+- liga o `git rerere`, que lembra cada conflito resolvido e o resolve
+  sozinho na próxima vez (útil na tabela de `docs/environment-variables.md`,
+  que conflita quase sempre);
+- guarda a ponta antiga em `refs/sync-backup/<branch>/<data>`;
+- parte da `origin/amd-test`, faz merge da `origin/main` se a amd-test
+  estiver atrás, e reaplica a pilha;
+- roda `cargo test --workspace` (`SYNC_TEST=0` pula) e mostra o relatório.
+
+### 3. Conflitos
+
+O script para no conflito e diz o arquivo. Resolva, `git add`, e:
+
+```sh
+tools/sync-upstream.sh --continue
+```
+
+`tools/sync-upstream.sh --abort` desiste e volta para onde estava.
+
+Critérios usados até aqui:
+
+- **O upstream fez a mesma coisa de outro jeito:** fica a versão do
+  upstream. Por cima dela entra só o que é só nosso. Exemplos: exposição do
+  FSR (#1206 no lugar do port antigo); escolha do adaptador (#852 no lugar
+  da nossa, ficou só `LARP_D3D12_ADAPTER`).
+- **O upstream reorganizou o código que mudamos:** a nossa mudança é
+  reescrita na estrutura nova, sem trazer a antiga de volta. Exemplo:
+  `shader_replace.rs` (`entry` / `pick_heap_variant`).
+- **Tabela de variáveis:** as linhas dos dois lados ficam. Se a mesma
+  variável aparece dos dois lados, vale o texto do upstream, com as opções
+  novas que a nossa mudança acrescenta.
+
+### 4. Publicar
+
+```sh
+git push -u codeberg amd-1.1.12
+git push fork amd-1.1.12
+```
+
+### 5. Atualizar os PRs no upstream
+
+```sh
+gh pr list -R gamingwithhomie/larp --author @me --state open \
+  --json number,title,baseRefName,headRefName,mergeable
+```
+
+- **Absorvido** (aparece em "Upstream already has these" no relatório):
+  fechar o PR com um comentário apontando o commit do upstream.
+- **`CONFLICTING`:** refazer a branch `pr/<tema>` em cima da base do PR,
+  com o commit já resolvido da `amd-<versão>`:
+
+  ```sh
+  git switch -C pr/<tema> origin/<base-do-PR>
+  git cherry-pick <commit da amd-versão>
+  cargo check --workspace --all-targets && cargo test -p <crate>
+  git push --force-with-lease redlarp-gh pr/<tema>
+  git push --force-with-lease codeberg pr/<tema>
+  git push --force-with-lease fork pr/<tema>
+  ```
+
+  Se o conteúdo mudou (por exemplo, metade já está no upstream), atualizar
+  o título e a descrição do PR: `gh pr edit <n> -R gamingwithhomie/larp`.
+- Conferir de novo: todos `MERGEABLE`.
+
+### 6. Testar no jogo
+
+Os testes não cobrem a GPU. Antes de divulgar a build, rodar numa placa
+AMD e olhar o `play.log`, principalmente o que mudou no upstream nessa
+versão.
+
+## Conflito que não se repete
+
+Se o rerere resolveu algo errado: `git rerere forget <arquivo>` durante o
+conflito, e resolva de novo.
