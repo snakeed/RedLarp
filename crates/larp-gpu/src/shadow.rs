@@ -1745,6 +1745,18 @@ impl Shadow {
         self.gpu + (address - self.start)
     }
 
+    /// Bytes that go up to the copy: its length, but for a buffer object's
+    /// copy placed in a shared heap (`crate::copyslab`), whose memory is
+    /// what a buffer left there, not zeros: all of the buffer, the bytes past
+    /// its end zeros (a shader may read them).
+    fn upload_len(&self) -> u64 {
+        if self.uploaded.is_some() && crate::copyslab::on() {
+            self.len.next_multiple_of(1 << 16)
+        } else {
+            self.len
+        }
+    }
+
     /// The title memory the copy is of: its start and length.
     pub(crate) fn span(&self) -> (u64, u64) {
         (self.start, self.len)
@@ -3854,7 +3866,7 @@ fn owned_upload(shadow: &Arc<Shadow>, why: Upload) {
     let mut made: Option<crate::staging::Made> = None;
     loop {
         let mut sends = OWNED_SENDS.lock().unwrap_or_else(|e| e.into_inner());
-        match sends.staging.cut_from(shadow.len, &mut made) {
+        match sends.staging.cut_from(shadow.upload_len(), &mut made) {
             Ok(piece) => {
                 owned_upload_held(sends, piece, shadow, why);
                 // (Made for another length: dropped unlocked.)
@@ -3900,9 +3912,12 @@ fn owned_upload_held(
     why: Upload,
 ) {
     let len = shadow.len;
+    let total = shadow.upload_len();
     let crate::staging::Piece { buffer: upload, offset, data, arena } = piece;
-    // SAFETY: the upload memory's mapping, `len` bytes at least.
-    let into = unsafe { std::slice::from_raw_parts_mut(data, len as usize) };
+    // SAFETY: the upload memory's mapping, `total` bytes at least.
+    let whole = unsafe { std::slice::from_raw_parts_mut(data, total as usize) };
+    let (into, tail) = whole.split_at_mut(len as usize);
+    tail.fill(0);
     match &shadow.uploaded {
         Some(object) => {
             let why = match why {
@@ -3949,7 +3964,7 @@ fn owned_upload_held(
             }
         }
     }
-    sends.sends.push(OwnedSend { copy: shadow.clone(), upload, offset, len, arena });
+    sends.sends.push(OwnedSend { copy: shadow.clone(), upload, offset, len: total, arena });
     OWNED_WAITING.store(true, Ordering::Release);
 }
 
@@ -4545,7 +4560,7 @@ fn lookup(address: u64, len: u64, end: u64) -> Option<Arc<Shadow>> {
             // ([`first_sends`]).
             let first = copy.uploaded.is_some() || (entry.taken && entry.upload && copy.taken);
             let sends = if first && !no_memory {
-                match first_sends(copy.len, &mut upload) {
+                match first_sends(copy.upload_len(), &mut upload) {
                     Ok(sends) => Some(sends),
                     Err(want) => {
                         // Nothing stored: both locks let go while it is made.
