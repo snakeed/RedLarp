@@ -78,10 +78,19 @@ O script:
 O script para no conflito e diz o arquivo. Resolva, `git add`, e:
 
 ```sh
-tools/sync-upstream.sh --continue
+bash .git/sync-upstream/sync-upstream.sh --continue
 ```
 
-`tools/sync-upstream.sh --abort` desiste e volta para onde estava.
+(Durante a sincronização a branch em construção ainda não tem
+`tools/sync-upstream.sh`, então o script roda uma cópia guardada em
+`.git/sync-upstream/`. A mensagem de conflito mostra o comando exato.)
+
+`bash .git/sync-upstream/sync-upstream.sh --abort` desiste e volta para onde
+estava.
+
+Na primeira sincronização o rerere ainda não sabe nada; a partir da
+segunda, os conflitos repetidos (tabela de variáveis, `fsr.rs`,
+`shader_replace.rs`) se resolvem sozinhos.
 
 Critérios usados até aqui:
 
@@ -92,6 +101,9 @@ Critérios usados até aqui:
 - **O upstream reorganizou o código que mudamos:** a nossa mudança é
   reescrita na estrutura nova, sem trazer a antiga de volta. Exemplo:
   `shader_replace.rs` (`entry` / `pick_heap_variant`).
+- **O upstream absorveu um port nosso e depois o melhorou na `main`:**
+  fica o arquivo da `main` inteiro. Exemplo: `dlssfg.rs` e `slfg.rs` (MFG
+  da NVIDIA, #1298).
 - **Tabela de variáveis:** as linhas dos dois lados ficam. Se a mesma
   variável aparece dos dois lados, vale o texto do upstream, com as opções
   novas que a nossa mudança acrescenta.
