@@ -41,11 +41,11 @@ on an RX 9070 XT with the wide view heap and held 60 fps.
 | Sampler record → null view | `main` | `pr/sampler-null-view` | [#665](https://github.com/gamingwithhomie/larp/pull/665) open |
 | BCPack strip decoder | `main` | `pr/bcpack-strips` | [#666](https://github.com/gamingwithhomie/larp/pull/666) open |
 | DirectStorage workers and I/O modes | `main` | `pr/dstorage-workers` | [#667](https://github.com/gamingwithhomie/larp/pull/667) open |
-| View heap sync on `amd-test` | `amd-test` | `pr/amd-test-descriptor-sync` | Ready |
-| Compiler crash guard | `amd-test` | `pr/amd-compiler-guard` | Ready |
-| Adapter choice and process priority | `amd-test` | `pr/amd-adapter-priority` | Ready |
-| Anti-Lag 2 (with F10 menu row) | `amd-test` | `feat/antilag2-menu` | In review |
-| Castable sRGB formats | `amd-test` | `pr/amd-castable-formats` | Shelved |
+| View heap sync on `amd-test` | `amd-test` | `pr/amd-test-descriptor-sync` | [#668](https://github.com/gamingwithhomie/larp/pull/668) open |
+| Compiler crash guard | `amd-test` | `pr/amd-compiler-guard` | [#669](https://github.com/gamingwithhomie/larp/pull/669) open |
+| Adapter choice and process priority | `amd-test` | `pr/amd-adapter-priority` | [#670](https://github.com/gamingwithhomie/larp/pull/670) open |
+| Anti-Lag 2 (with F10 menu row) | `amd-test` | `pr/amd-antilag2` | [#671](https://github.com/gamingwithhomie/larp/pull/671) open; menu version (`feat/antilag2-menu`) in review |
+| Castable sRGB formats | `amd-test` | `pr/amd-castable-formats` | [#672](https://github.com/gamingwithhomie/larp/pull/672) open; no effect measured in this title |
 
 ---
 
