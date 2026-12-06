@@ -76,6 +76,22 @@ const UNIFORM_INDEX: u8 = 1;
 /// [`Module::heap_index_kinds`]: the index of a heap handle marked non-uniform.
 const NON_UNIFORM_INDEX: u8 = 2;
 
+/// Debugging aid (fork only), [`Module::reuse_allowed`]: `LARP_REUSE_DENY`'s words.
+fn reuse_deny() -> &'static [String] {
+    static DENY: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    DENY.get_or_init(|| {
+        std::env::var("LARP_REUSE_DENY")
+            .map(|v| v.split(',').map(|w| w.trim().to_owned()).filter(|w| !w.is_empty()).collect())
+            .unwrap_or_default()
+    })
+}
+
+/// Debugging aid (fork only), [`Module::reuse_allowed`]: `LARP_REUSE_LOG=1`.
+fn reuse_log() -> bool {
+    static LOG: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *LOG.get_or_init(|| std::env::var("LARP_REUSE_LOG").is_ok_and(|v| v.trim() == "1"))
+}
+
 /// What the instructions a module writes use, of the features a shader
 /// declares by flag (the validator's "flags must match usage").
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -968,17 +984,9 @@ impl Module {
     /// the dominator tree), then `#<n>` (the merge's number in the run of the process; a
     /// word `#<a>-<b>` refuses that range).
     fn reuse_allowed(&self, i: u32, first: V, b: usize, home: &FxHashMap<u32, usize>) -> bool {
-        use std::sync::OnceLock;
         use std::sync::atomic::{AtomicUsize, Ordering};
-        static DENY: OnceLock<Vec<String>> = OnceLock::new();
-        static LOG: OnceLock<bool> = OnceLock::new();
         static N: AtomicUsize = AtomicUsize::new(0);
-        let deny = DENY.get_or_init(|| {
-            std::env::var("LARP_REUSE_DENY")
-                .map(|v| v.split(',').map(|w| w.trim().to_owned()).filter(|w| !w.is_empty()).collect())
-                .unwrap_or_default()
-        });
-        let log = *LOG.get_or_init(|| std::env::var("LARP_REUSE_LOG").is_ok_and(|v| v.trim() == "1"));
+        let (deny, log) = (reuse_deny(), reuse_log());
         if deny.is_empty() && !log {
             return true;
         }
@@ -1114,7 +1122,9 @@ impl Module {
         let mut known = InstSet::default();
         let mut known_undo: Vec<(u64, u32)> = Vec::new();
         // (debugging aid, `LARP_REUSE_DENY`: the block of each value in `known`)
+        // Kept only while the aid is on: an insert per value otherwise.
         let mut home: FxHashMap<u32, usize> = FxHashMap::default();
+        let reuse_debug = !reuse_deny().is_empty() || reuse_log();
         // The reads of the block being walked since its last store.
         let mut read = InstSet::default();
         let mut facts = Facts::new(self.insts.len());
@@ -1237,7 +1247,7 @@ impl Module {
                         Lookup::Hit(first)
                             if !kinds_apart(&index_kinds, i, first)
                                 && match class {
-                                    Effect::Pure => self.reuse_allowed(i, first, b, &home),
+                                    Effect::Pure if reuse_debug => self.reuse_allowed(i, first, b, &home),
                                     _ => true,
                                 } =>
                         {
@@ -1251,7 +1261,9 @@ impl Module {
                         Lookup::Hit(_) => {}
                         Lookup::Inserted(hash) => {
                             known_undo.push((hash, i));
-                            home.insert(i, b);
+                            if reuse_debug {
+                                home.insert(i, b);
+                            }
                         }
                         Lookup::Unkeyable => {}
                     }
