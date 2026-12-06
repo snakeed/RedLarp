@@ -87,7 +87,11 @@ finish() {
         sed 's/^/  - /' "$STATE/absorbed"
     fi
     echo; echo "Our stack on top of upstream:"
-    git log --reverse --no-merges --format='  %h %s' "$target" "^$AMD" "^$MAIN"
+    if [ "${SYNC_MAIN:-1}" = 0 ]; then
+        git log --reverse --no-merges --format='  %h %s' "$target" "^$AMD"
+    else
+        git log --reverse --no-merges --format='  %h %s' "$target" "^$AMD" "^$MAIN"
+    fi
     echo; echo "Old tip kept as $(cat "$STATE/backup")"
     echo "Not pushed. A new branch: git push -u codeberg $target; git push fork $target"
     echo "(an already published one needs --force-with-lease: see docs/fork-sync.md, rule 5)"
@@ -152,10 +156,23 @@ cp "$0" "$SELF"
 fi
 : >"$STATE/todo"; : >"$STATE/applied"; : >"$STATE/absorbed"
 
-say "our stack ($target minus $AMD and $MAIN)"
-upstream_subjects=$(git log --format=%s "$AMD" "$MAIN")
-absorbed_by_patch=$(git cherry "$AMD" "$target" | sed -n 's/^- //p'; git cherry "$MAIN" "$target" | sed -n 's/^- //p')
-stack=$(git rev-list --reverse --no-merges "$target" "^$AMD" "^$MAIN")
+if [ "${SYNC_MAIN:-1}" = 0 ]; then
+    # The base is amd-test alone, so only what amd-test has is upstream's
+    # for this build: a commit of ours that upstream took into main only
+    # (merged or recreated) is still ours to pick. What the branch got by
+    # merging main (the merges' second parents) is not ours.
+    say "our stack ($target minus $AMD and the main it merged)"
+    merged_main=$(git rev-list --merges "$target" "^$AMD" | sed 's/^\(.*\)$/^\1^2/')
+    upstream_subjects=$(git log --format=%s "$AMD")
+    absorbed_by_patch=$(git cherry "$AMD" "$target" | sed -n 's/^- //p')
+    # shellcheck disable=SC2086 # one ^<merge>^2 per word
+    stack=$(git rev-list --reverse --no-merges "$target" "^$AMD" $merged_main)
+else
+    say "our stack ($target minus $AMD and $MAIN)"
+    upstream_subjects=$(git log --format=%s "$AMD" "$MAIN")
+    absorbed_by_patch=$(git cherry "$AMD" "$target" | sed -n 's/^- //p'; git cherry "$MAIN" "$target" | sed -n 's/^- //p')
+    stack=$(git rev-list --reverse --no-merges "$target" "^$AMD" "^$MAIN")
+fi
 # A commit and its revert, both in the stack, cancel out: neither is picked.
 pairs=" "
 for c in $stack; do
