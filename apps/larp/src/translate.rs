@@ -318,6 +318,27 @@ pub fn run(
     Ok(())
 }
 
+/// `LARP_TRANSLATE_ONLY=<hash>,...` (or `@<file>`, one hash per line): only
+/// the shaders with these hashes (the 16 hex digits a run's log names them
+/// by) are translated; the others are skipped without being counted.
+fn only_hashes() -> Option<&'static HashSet<String>> {
+    static ONLY: std::sync::OnceLock<Option<HashSet<String>>> = std::sync::OnceLock::new();
+    ONLY.get_or_init(|| {
+        let v = std::env::var("LARP_TRANSLATE_ONLY").ok()?;
+        let text = match v.strip_prefix('@') {
+            Some(file) => std::fs::read_to_string(file).ok()?,
+            None => v,
+        };
+        let set: HashSet<String> = text
+            .split(|c: char| c == ',' || c.is_whitespace())
+            .map(|h| h.trim().to_ascii_lowercase())
+            .filter(|h| !h.is_empty() && !h.starts_with('#'))
+            .collect();
+        (!set.is_empty()).then_some(set)
+    })
+    .as_ref()
+}
+
 fn translate(
     source: &Source,
     path: &Path,
@@ -332,6 +353,9 @@ fn translate(
     // The hash a run's log names the shader by (`hash=` in "first bind",
     // "shader does not translate", "host pipeline refused").
     let hash = blake3::hash(&bytes).to_hex()[..16].to_owned();
+    if only_hashes().is_some_and(|only| !only.contains(&hash)) {
+        return;
+    }
     let _zone = larp_tracy::zone!("translate (offline)", "{hash}");
     let example = || format!("{}{} #{hash}", path.display(), source.label());
     t.containers += 1;
