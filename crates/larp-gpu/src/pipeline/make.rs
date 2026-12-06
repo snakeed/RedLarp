@@ -168,6 +168,7 @@ impl Pending {
             done.notify_all();
             return;
         }
+        let _stats = super::stats::Making::begin(&self.key);
         let host = || match &self.base {
             None => HostPipeline::new(&self.shaders, self.graphics.as_deref(), false),
             Some(base) => {
@@ -659,8 +660,10 @@ pub(crate) fn ready(p: &Arc<Pending>) -> Option<&HostPipeline> {
             // The next start keeps it resident once made ([`drawn_before`]).
             super::created::note_drawn(&p.key);
         }
+        super::stats::first_ask(p.made.get().is_some());
     }
     if p.made.get().is_none() {
+        let stats = super::stats::wait_begin();
         start(p, REQUESTED);
         match budgeted_wait(
             p.lasting(),
@@ -694,6 +697,21 @@ pub(crate) fn ready(p: &Arc<Pending>) -> Option<&HostPipeline> {
                     }
                 }
             }
+        }
+        if stats.is_some() {
+            super::stats::wait_end(
+                stats,
+                super::stats::Waited {
+                    key: &p.key,
+                    shaders: format!("{:?}", p.shaders),
+                    compute: p.computes(),
+                    quad: p.base.is_some(),
+                    lasting: p.lasting(),
+                    drawn_before: !p.computes() && keep_drawn_pipeline(&p.key),
+                    made: p.made.get().is_some(),
+                    refused: matches!(p.made.get(), Some(None)),
+                },
+            );
         }
     }
     p.made.get()?.as_ref()
@@ -1165,6 +1183,7 @@ fn claim(p: &Pending) -> bool {
 /// ([`super::blobs::in_play`]).
 fn make_here(p: &Pending) {
     HERE_NOW.fetch_add(1, Ordering::Relaxed);
+    super::stats::made_here();
     super::blobs::in_play(|| p.make());
     HERE_NOW.fetch_sub(1, Ordering::Relaxed);
     MADE_HERE.fetch_add(1, Ordering::Relaxed);
@@ -1469,6 +1488,7 @@ fn in_world_load(hooked: bool, hold: bool, phases_done: bool, hold_ended_ms: u64
 /// pipeline that can take the mask.
 fn listed() {
     HOLD.store(true, Ordering::Relaxed);
+    super::stats::hold_began();
     let spawned = std::thread::Builder::new().name("larp-pipelines-listed".into()).spawn(|| {
         let began = Instant::now();
         // Before any listed pipeline is queued: those it names are then
@@ -1714,6 +1734,7 @@ fn progress() {
                             "pipelines (LARP_QUAD_PREWARM): quad mask variants queued with their pipeline's creation"
                         );
                     }
+                    super::stats::hold_ended(made, WORKERS.load(Ordering::Relaxed));
                     if preload_asked(std::env::var("LARP_PRELOAD").ok().as_deref()) {
                         preload_done(made);
                     }
