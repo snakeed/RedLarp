@@ -84,6 +84,9 @@ struct Tally {
     lds_meetings: [usize; 2],
     /// Reason → programs stopped by it, and the first one.
     failed: BTreeMap<String, (usize, String)>,
+    /// With `--pipelines`: each host pipeline's creation time in µs and its program, by
+    /// stage (vertex, pixel, compute, mesh).
+    pipeline_us: [Vec<(u64, String)>; 4],
     /// With `--list`: one line per program and outcome.
     list: bool,
     lines: Vec<String>,
@@ -154,6 +157,9 @@ impl Tally {
         for (k, n) in other.exports {
             *self.exports.entry(k).or_default() += n;
         }
+        for (mine, theirs) in self.pipeline_us.iter_mut().zip(other.pipeline_us) {
+            mine.extend(theirs);
+        }
         self.lines.extend(other.lines);
         for (reason, (n, example)) in other.failed {
             self.failed.entry(reason).or_insert((0, example)).0 += n;
@@ -196,6 +202,7 @@ pub fn run(
     }
     let threads =
         jobs.unwrap_or_else(|| std::thread::available_parallelism().map_or(4, |n| n.get()));
+    let began = std::time::Instant::now();
     let seen = Mutex::new(HashSet::new());
     let total = Mutex::new(Tally::default());
     for root in &paths {
@@ -305,6 +312,9 @@ pub fn run(
         "replaced     {} programs by our own code; {refused} replacements refused, {untranslated} for programs that do not translate",
         t.replaced
     );
+    if pipelines {
+        print_pipeline_times(&t.pipeline_us, threads, began.elapsed());
+    }
     let mut lines = t.lines;
     lines.sort();
     for l in lines {
@@ -316,6 +326,45 @@ pub fn run(
         println!("  {n:>7}  {reason}  (e.g. {example})");
     }
     Ok(())
+}
+
+/// With `--pipelines`: the host's creation times by stage (p50, p90, p99, the
+/// longest and the sum), the wall time with `threads` threads, and the 20
+/// slowest programs. A pipeline here is one program with a stub for the
+/// other stage, not the title's pipeline: what the driver's compiler takes
+/// for the program, warm or cold as its own cache is.
+fn print_pipeline_times(times: &[Vec<(u64, String)>; 4], threads: usize, wall: std::time::Duration) {
+    let ms = |us: u64| us as f64 / 1e3;
+    let mut all: Vec<(u64, &str, &str)> = Vec::new();
+    let mut total = 0u64;
+    for (stage, lane) in ["vertex", "pixel", "compute", "mesh"].iter().zip(times) {
+        let mut us: Vec<u64> = lane.iter().map(|(t, _)| *t).collect();
+        us.sort_unstable();
+        let sum: u64 = us.iter().sum();
+        total += sum;
+        let at = |q: f64| us.get(((us.len() as f64 - 1.0) * q).round() as usize).copied().unwrap_or(0);
+        println!(
+            "pipeline ms  {stage:<8} {:>6} made: p50 {:.1}, p90 {:.1}, p99 {:.1}, longest {:.1}, sum {:.1} s",
+            us.len(),
+            ms(at(0.5)),
+            ms(at(0.9)),
+            ms(at(0.99)),
+            ms(us.last().copied().unwrap_or(0)),
+            sum as f64 / 1e6
+        );
+        all.extend(lane.iter().map(|(t, l)| (*t, *stage, l.as_str())));
+    }
+    let made = all.len();
+    println!(
+        "pipeline ms  {made} made with {threads} threads in {:.1} s of wall time ({:.1} s of creation, {:.1} per s)",
+        wall.as_secs_f64(),
+        total as f64 / 1e6,
+        made as f64 / wall.as_secs_f64().max(1e-3)
+    );
+    all.sort_unstable_by_key(|(t, ..)| std::cmp::Reverse(*t));
+    for (t, stage, label) in all.iter().take(20) {
+        println!("  slowest  {:>9.1} ms  {stage:<8} {label}", ms(*t));
+    }
 }
 
 /// `LARP_TRANSLATE_ONLY=<hash>,...` (or `@<file>`, one hash per line): only
@@ -612,17 +661,30 @@ fn check(
         );
     }
     if let Some((h, stub_ps)) = &checks.host {
+        let creating = std::time::Instant::now();
         let made = match shader.stage {
             HwStage::Vs => h.pipeline(&shader, stub_ps).map(drop),
             HwStage::Cs => h.compute_pipeline(&shader).map(drop),
             HwStage::Ms => h.mesh_pipeline(&shader, stub_ps).map(drop),
             _ => host::stub_vs(&shader).and_then(|vs| h.pipeline(&vs, &shader).map(drop)),
         };
+        let us = creating.elapsed().as_micros() as u64;
         match made {
             Ok(()) => {
                 *counter(t, shader.stage, 3) += 1;
+                let lane = match shader.stage {
+                    HwStage::Vs => 0,
+                    HwStage::Cs => 2,
+                    HwStage::Ms => 3,
+                    _ => 1,
+                };
+                t.pipeline_us[lane].push((us, label()));
                 if t.list {
-                    t.lines.push(format!("{}  pipeline created", label()));
+                    t.lines.push(format!(
+                        "{}  pipeline created in {:.1} ms",
+                        label(),
+                        us as f64 / 1e3
+                    ));
                 }
             }
             Err(e) => t.fail(format!("pipeline: {e}"), &label),
