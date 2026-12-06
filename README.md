@@ -5,16 +5,23 @@ AMD / RDNA4 fixes and optimizations for
 [VIctory](https://github.com/Marvisak/VIctory). Every change here is made and
 tested on a Radeon RX 9070 XT first, then sent upstream as a pull request.
 
-**This is not a release channel.** There are no builds here. Download releases
-from the upstream project.
+**larp is the main project.** RedLarp is not a separate emulator and does not
+replace larp. It is a test bench: the AMD changes that are waiting for review
+upstream, built together on top of larp's own AMD branch, so Radeon owners can
+try them before they are merged. Once a change is merged upstream it ships in
+larp's own releases and leaves this list.
 
 **This repository contains no game files, code or assets.** It is not
-affiliated with or endorsed by the game's developer or publisher.
+affiliated with or endorsed by the game's developer or publisher, nor by the
+larp project. Bugs in a RedLarp build belong here, not in larp's tracker,
+unless they also happen on larp's official build.
 
 ---
 
 ## Contents
 
+- [Download and install](#download-and-install)
+- [Known issues](#known-issues)
 - [Status](#status)
 - [The changes](#the-changes)
   - [Stability](#stability)
@@ -30,10 +37,51 @@ affiliated with or endorsed by the game's developer or publisher.
 
 ---
 
+## Download and install
+
+Releases are test builds (`v<larp version>-amd-redlarp.<n>`): larp's
+`amd-test` branch plus every change listed under [Status](#status).
+
+The release is an **update**: a zip with only `bin\larp.exe`. Everything else
+(launch scripts, shader replacements, FSR/DLSS libraries) comes from larp's
+official AMD package, which these changes do not touch.
+
+1. Install larp's official AMD build first:
+   [`larp-v1.1.6-windows-amd-FULL.zip`](https://github.com/gamingwithhomie/larp/releases/tag/v1.1.6-amd).
+   Configure it and check that it starts.
+2. Keep a copy of its `bin\larp.exe` (to go back).
+3. Extract the RedLarp zip over the same folder, replacing `bin\larp.exe`.
+4. Start it as before (`series-x.cmd` or `series-s.cmd`).
+
+To go back, put the copy of the official `bin\larp.exe` back.
+
+Every release names the exact commit it was built from (tag
+`v1.1.7-amd-redlarp.1` and so on); the source is that tag, in this repository.
+
+## Known issues
+
+Seen on the RX 9070 XT test machine; none of them is caused by a change listed
+here as far as the runs show, but they have not been compared against larp's
+official build on the same route yet.
+
+- **GPU hang (`0x887A0006`, "the GPU did not respond")**, twice in about 30
+  runs, with no warning before it. Add `$env:LARP_D3D12_DRED = '1'` to
+  `bin\launch.ps1`, next to its other `$env:LARP_` lines (small CPU cost),
+  so the log names the command the GPU stopped at, and open an issue with
+  `logs\play.log`.
+- **Single freezes of 0.5 to 1.6 s** while playing, about one a run, with or
+  without Anti-Lag 2, with nothing logged next to them.
+- **Changing the upscaler mode or TAA in the F10 menu** resets the title's
+  frame: 1 to 3 s of freeze and `larp_gpu::regions` errors in the log, then it
+  recovers. Change those settings before playing, or restart afterwards.
+
+---
+
 ## Status
 
-All of the changes below together (branch `amd-port-test`) reached the world
-on an RX 9070 XT with the wide view heap and held 60 fps.
+All of the changes below together (branch `amd-port-test`, the release
+branch) reach the world on an RX 9070 XT with the wide view heap. All the
+pull requests are still open.
 
 | Change | Upstream | Branch | State |
 |---|---|---|---|
@@ -44,8 +92,8 @@ on an RX 9070 XT with the wide view heap and held 60 fps.
 | View heap sync on `amd-test` | `amd-test` | `pr/amd-test-descriptor-sync` | [#668](https://github.com/gamingwithhomie/larp/pull/668) open |
 | Compiler crash guard | `amd-test` | `pr/amd-compiler-guard` | [#669](https://github.com/gamingwithhomie/larp/pull/669) open |
 | Adapter choice and process priority | `amd-test` | `pr/amd-adapter-priority` | [#670](https://github.com/gamingwithhomie/larp/pull/670) open |
-| Anti-Lag 2 (with F10 menu row) | `amd-test` | `pr/amd-antilag2` | [#671](https://github.com/gamingwithhomie/larp/pull/671) open; menu version (`feat/antilag2-menu`) in review |
-| Castable sRGB formats | `amd-test` | `pr/amd-castable-formats` | [#672](https://github.com/gamingwithhomie/larp/pull/672) open; no effect measured in this title |
+| Anti-Lag 2 (with F10 menu row) | `amd-test` | `pr/amd-antilag2` | [#671](https://github.com/gamingwithhomie/larp/pull/671) open (menu version) |
+| Castable sRGB formats | `amd-test` | `pr/amd-castable-formats` | [#672](https://github.com/gamingwithhomie/larp/pull/672) open; no effect measured in this title (off in the release) |
 
 ---
 
@@ -123,14 +171,16 @@ mode, so the default stays `one`.
 
 ### Latency and the host
 
-**AMD Radeon Anti-Lag 2** (`feat/antilag2-menu`, off by default)
+**AMD Radeon Anti-Lag 2** (`pr/amd-antilag2`, off by default)
 The AMD driver starts each game tick as late as the card can take the frame,
 so input shows on screen sooner. It is called on the title's update thread,
 right before the tick reads input (where Reflex sleeps). There is a row in the
 F10 menu next to Reflex that shows the driver's answer, translated into all
-nine languages. It turns itself off while frame generation runs. Without the
-driver extension it is logged once and does nothing. In-game runs showed no
-frame-time regression. Input latency has not been measured yet.
+nine languages. It turns itself off while frame generation runs (and back on
+when it stops, checked over nine on/off changes in a minute). Without the
+driver extension it is logged once and does nothing. In-game runs (Series S
+and X) showed no frame-time regression. Input latency has not been measured
+yet.
 *From RedHex 9ef8e0d3, after eikkapine/jaxe amd 09023980.*
 
 **Adapter choice and process priority** (`pr/amd-adapter-priority`)
@@ -177,29 +227,52 @@ as described above.
 
 ## How this repository works
 
+larp stays the main project. Changes flow one way, from here to larp:
+
 ```
-this repository (full history)  ──►  GitHub fork (pr/* only)  ──►  pull request to larp
+  larp (gamingwithhomie/larp)  ── main, amd-test, releases: the main project
+        ▲  pull request, one change each (pr/*)
+        │
+  GitHub fork (snakeed/RedLarp)   ── pr/* branches, mirrors of main/amd-test, test releases
+        ▲
+  Codeberg (snaked/RedLarp)       ── full history, every branch and tag (backup)
 ```
 
-- **Here:** every branch, the history of every port and every test build.
-- **GitHub fork:** used only to open pull requests. A `pr/*` branch is pushed
-  when its pull request is opened and deleted after the pull request is merged
-  or closed.
-- **Upstream:** [`gamingwithhomie/larp`](https://github.com/gamingwithhomie/larp)
-  (`main` and `amd-test`) decides what ships.
+### Staying in step with larp
+
+1. **Every change is a pull request first.** Each one lives on its own
+   `pr/*` branch, made from larp's `main` (vendor-neutral fixes) or
+   `amd-test` (AMD-only ones), with one change per branch and its source
+   credited in the commit message.
+2. **The release branch is rebuilt, not merged.** `amd-port-test` is always
+   larp's `amd-test` plus the open `pr/*` branches, picked in order. When larp
+   publishes a new version, the `pr/*` branches are rebased onto it, conflicts
+   are fixed there (and pushed to their pull requests), then `amd-port-test` is
+   rebuilt from the new base. Nothing from larp is ever merged into RedLarp's
+   history in a way that hides what larp shipped.
+3. **A merged change leaves.** Once larp merges a pull request, the next
+   rebuild takes it from larp itself and its `pr/*` branch is deleted.
+4. **A release follows a tested rebuild**: the same route on the RX 9070 XT,
+   runs with and without each new switch, then the tag
+   `v<larp version>-amd-redlarp.<n>`. `<n>` starts at 1 for each new larp base.
+5. **Review comments upstream win.** If larp asks for a change to a pull
+   request, the `pr/*` branch changes and the next release follows it.
+
+When every change is merged, RedLarp has nothing left to ship and its releases
+stop: larp's own AMD build is then the one to use.
 
 ## Branches
 
-This page is on the `home` branch, which holds only this README and the
-license. The code is on the other branches:
+The page you are reading is on the `home` branch, which holds only this README
+and the license. The code is on the other branches:
 
 | Branch | Contents |
 |---|---|
-| `main`, `amd-test` | Snapshots of the upstream branches with the same names |
-| `pr/*` | One change per branch, based on upstream `main` or `amd-test` |
-| `feat/*` | Work in progress |
+| `main`, `amd-test` | Snapshots of larp's branches with the same names |
+| `amd-port-test` | The release branch: `amd-test` + every open change |
+| `pr/*` | One change per branch, based on larp's `main` or `amd-test` |
 
-Tags are the upstream release tags.
+Tags: larp's release tags, and `v*-amd-redlarp.*` for RedLarp releases.
 
 ## References
 
@@ -226,6 +299,9 @@ commit and author in its commit message.
 - [SandBar](https://github.com/SandBar-developer/VIctory-SandBar) by thatblend: DirectStorage workers and handles
 - [RedHex](https://codeberg.org/snaked/redhex): where these changes were first
   built and measured
+
+Report RedLarp problems in [RedLarp's issues on Codeberg](https://codeberg.org/snaked/RedLarp/issues);
+report a problem to larp only after reproducing it on larp's official build.
 
 ## License
 
