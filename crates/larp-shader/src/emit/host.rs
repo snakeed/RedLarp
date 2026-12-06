@@ -125,6 +125,15 @@ fn highest_shader_model(
     }
 }
 
+/// The PCI vendor id of the adapter [`create_preferred_device`] makes its
+/// device on, if one is made: what the runtime's device is on in the same
+/// environment, so an offline translation takes the vendor's defaults
+/// ([`super::raw_clamp`]) as a run on this machine does.
+pub fn preferred_vendor() -> Option<u32> {
+    let device = create_preferred_device().ok()?;
+    adapter_desc(&device).ok().filter(|desc| !software(desc)).map(|desc| desc.VendorId)
+}
+
 /// Create the device used by the layer's pipeline checks.
 /// An explicit DXGI index or name in `LARP_D3D12_ADAPTER` takes priority
 /// (`default`: DXGI's default); one that names no adapter is said and
@@ -230,8 +239,16 @@ impl Host {
                 // A machine without a graphics card gives the software
                 // adapter as its default device: that is no hardware
                 // device, and is refused as where there is none.
-                if adapter_desc(&hardware).is_ok_and(|desc| software(&desc)) {
+                let desc = adapter_desc(&hardware);
+                if desc.as_ref().is_ok_and(software) {
                     return Err("the default device is the software adapter".to_owned());
+                }
+                // Translations then take the vendor's defaults as the
+                // runtime's on this device would (`super::raw_clamp`).
+                if let Ok(desc) = desc
+                    && super::host_vendor() == 0
+                {
+                    super::set_host_vendor(desc.VendorId);
                 }
                 device = Some(hardware);
             }
