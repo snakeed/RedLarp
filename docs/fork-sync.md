@@ -62,8 +62,25 @@ branches convergem e basta uma.
 5. **Nada de push forçado em `amd-<versão>` já publicada.** Cada versão do
    upstream ganha uma branch nova. Push forçado só em `pr/*`, com
    `--force-with-lease`.
+6. **A base da build só muda numa tag `-amd` nova.** Entre uma tag e a
+   seguinte, a `amd-<versão>` fica congelada (hoje `amd-1.1.12-amd`, sobre a
+   `v1.1.12-amd`), mesmo que a `amd-test` ou a `main` andem. Cada sincronização
+   recompila os shaders do zero e muda a base dos testes no jogo; com a base
+   fixa, um A/B compara só o que mudamos. Exceções:
+   - um commit do upstream que corrige algo que atrapalha os testes entra
+     como cherry-pick avulso na base congelada, sem refazer a pilha;
+   - os **PRs não congelam**: o commit testado na base congelada vai para
+     `pr/<tema>` sobre a `origin/amd-test` ou `origin/main` atual (passo 6
+     abaixo) ao abrir ou atualizar o PR, para chegar sem conflito.
+
+   PRs de terceiros para teste ficam numa `amd-<versão>-prs` em cima da base
+   congelada; a versão nova de um PR entra quando quisermos, e um PR que o
+   upstream absorver só sai da lista na próxima tag.
 
 ## A cada versão nova do upstream
+
+"Versão nova" é uma tag `vX.Y.Z-amd` (regra 6), não cada commit novo da
+`amd-test` ou da `main`.
 
 ### 1. Ver o que vai acontecer
 
