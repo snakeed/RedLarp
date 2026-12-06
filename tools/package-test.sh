@@ -9,7 +9,7 @@
 #                   (default: the last -amd tag)
 #
 # PACKAGE_NOTES=<file> adds that file's text to the LEIA-ME. Commits titled
-# "PR #N: ..." (third-party PRs picked for a test build) are listed apart
+# "PR #N: ..." or ending in "(#N)" (third-party PRs picked for a test build) are listed apart
 # from our own changes; a PR reverted in the branch ('Revert "PR #N: ...')
 # is left out of that list.
 #
@@ -56,11 +56,16 @@ if [ "$main_in" != "$(main_release "$upstream")" ]; then
 else
     base="so upstream amd-test ($amd); main ate $main_in, como na linha AMD do upstream"
 fi
-stack=$(git log --reverse --no-merges --format='  - %s' HEAD ^"$upstream" ^origin/main | grep -v -e '^  - fork:' -e '^  - PR #' || true)
-# Third-party upstream PRs picked for testing ("PR #N: <title>" commits),
-# one line per PR, with its first commit's title.
+# Ours: neither fork-only, nor a third-party PR ("PR #N: <title>", or an
+# upstream commit picked as merged, its title ending in "(#N)"), nor the
+# revert of one.
+stack=$(git log --reverse --no-merges --format='  - %s' HEAD ^"$upstream" ^origin/main \
+    | grep -v -e '^  - fork:' -e '^  - PR #' -e '^  - Revert "PR #' -e ' (#[0-9]*)$' || true)
+# Third-party upstream PRs picked for testing, one line per PR, with its
+# first commit's title.
 prs=$(git log --reverse --no-merges --format='%s' HEAD ^"$upstream" ^origin/main \
-    | sed -n 's/^PR #\([0-9]*\): \(.*\)/\1 \2/p' | awk '!seen[$1]++ { n = $1; $1 = ""; print "  - #" n ":" $0 }')
+    | sed -n -e 's/^PR #\([0-9]*\): \(.*\)/\1 \2/p' -e 's/^\([^R].*\) (#\([0-9]*\))$/\2 \1/p' \
+    | awk '!seen[$1]++ { n = $1; $1 = ""; print "  - #" n ":" $0 }')
 for n in $(git log --no-merges --format='%s' HEAD ^"$upstream" ^origin/main | sed -n 's/^Revert "PR #\([0-9]*\):.*/\1/p'); do
     prs=$(printf '%s\n' "$prs" | grep -v "^  - #$n:" || true)
 done
