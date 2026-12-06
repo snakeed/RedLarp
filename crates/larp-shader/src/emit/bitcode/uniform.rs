@@ -396,14 +396,31 @@ impl Module {
             let name = &m.funcs[*f as usize].name;
             !var[c as usize] && FIRST_LANE.iter().any(|r| name.starts_with(r))
         };
+        let only = debug_only();
         let mut made: Vec<(usize, u32)> = Vec::new();
+        let mut index = 0usize;
         for &b in &rpo {
             for &i in &self.blocks[b].body {
-                let Op::Extract(agg, _) = self.insts[i as usize].op else {
+                let Op::Extract(agg, n) = self.insts[i as usize].op else {
                     continue;
                 };
                 let ty = self.insts[i as usize].ty;
                 if (ty == f32t || ty == i32t) && read(self, agg) {
+                    if let Some(only) = &only {
+                        let V::Inst(c) = agg else { unreachable!() };
+                        let Op::Call(f, _) = &self.insts[c as usize].op else { unreachable!() };
+                        let take = only.as_ref().is_none_or(|set| set.contains(&index));
+                        eprintln!(
+                            "uniform-loads: #{index} {} element {n} {} (call {c} in block {b}, extract {i}){}",
+                            self.funcs[*f as usize].name,
+                            if ty == f32t { "f32" } else { "i32" },
+                            if take { "" } else { " skipped" }
+                        );
+                        index += 1;
+                        if !take {
+                            continue;
+                        }
+                    }
                     made.push((b, i));
                 }
             }
@@ -463,6 +480,34 @@ impl Module {
         }
         made.len()
     }
+}
+
+/// Debugging aid (fork only): `LARP_UNIFORM_LOADS_ONLY=all` lists every first-lane read on
+/// stderr with its index; `=<i>,<a>-<b>,...` lists them too and makes only those indices.
+/// `None` when unset; `Some(None)` for all.
+#[allow(clippy::option_option)]
+fn debug_only() -> Option<Option<std::collections::HashSet<usize>>> {
+    let v = std::env::var("LARP_UNIFORM_LOADS_ONLY").ok()?;
+    let v = v.trim();
+    if v.is_empty() || v.eq_ignore_ascii_case("all") {
+        return Some(None);
+    }
+    let mut set = std::collections::HashSet::new();
+    for part in v.split(',').map(str::trim).filter(|p| !p.is_empty()) {
+        match part.split_once('-') {
+            Some((a, b)) => {
+                if let (Ok(a), Ok(b)) = (a.trim().parse::<usize>(), b.trim().parse::<usize>()) {
+                    set.extend(a..=b);
+                }
+            }
+            None => {
+                if let Ok(i) = part.parse() {
+                    set.insert(i);
+                }
+            }
+        }
+    }
+    Some(Some(set))
 }
 
 #[cfg(test)]
