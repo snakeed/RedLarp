@@ -18,7 +18,9 @@
 # Nothing is pushed. See docs/fork-sync.md for the whole procedure.
 #
 # Env: UPSTREAM (default origin), UPSTREAM_AMD (amd-test), UPSTREAM_MAIN
-# (main), SYNC_TEST=0 to skip `cargo test --workspace`.
+# (main), SYNC_TEST=0 to skip `cargo test --workspace`, SYNC_MAIN=0 to
+# leave origin/main out (upstream's AMD line only, as its -amd releases ship:
+# the conservative build).
 set -euo pipefail
 
 UPSTREAM=${UPSTREAM:-origin}
@@ -75,7 +77,11 @@ finish() {
     fi
     say "report"
     echo "Branch $target now: $(git log -1 --format='%h %s')"
-    echo "Base: $(git describe --tags "$AMD" 2>/dev/null || git rev-parse --short "$AMD") + $(git describe --tags "$MAIN" 2>/dev/null || git rev-parse --short "$MAIN")"
+    if [ "${SYNC_MAIN:-1}" = 0 ]; then
+        echo "Base: $(git describe --tags "$AMD" 2>/dev/null || git rev-parse --short "$AMD") only (SYNC_MAIN=0)"
+    else
+        echo "Base: $(git describe --tags "$AMD" 2>/dev/null || git rev-parse --short "$AMD") + $(git describe --tags "$MAIN" 2>/dev/null || git rev-parse --short "$MAIN")"
+    fi
     if [ -s "$STATE/absorbed" ]; then
         echo; echo "Upstream already has these (dropped from the stack; close their PRs if open):"
         sed 's/^/  - /' "$STATE/absorbed"
@@ -174,14 +180,17 @@ done
 if [ -n "${PLAN:-}" ]; then
     say "plan"
     echo "Base would be $AMD ($(git describe --tags "$AMD" 2>/dev/null))"
-    git merge-base --is-ancestor "$MAIN" "$AMD" || echo "with $MAIN ($(git describe --tags "$MAIN" 2>/dev/null)) merged on top: $(git rev-list --count --no-merges "$MAIN" "^$AMD") commits amd-test lacks"
+    [ "${SYNC_MAIN:-1}" = 0 ] && echo "without $MAIN (SYNC_MAIN=0)"
+    [ "${SYNC_MAIN:-1}" = 0 ] || git merge-base --is-ancestor "$MAIN" "$AMD" || echo "with $MAIN ($(git describe --tags "$MAIN" 2>/dev/null)) merged on top: $(git rev-list --count --no-merges "$MAIN" "^$AMD") commits amd-test lacks"
     echo "$(wc -l <"$STATE/todo") of our commits would be picked again."
     exit 0
 fi
 
 say "base: $AMD"
 git switch -q -C "$WORK" "$AMD"
-if ! git merge-base --is-ancestor "$MAIN" "$AMD"; then
+if [ "${SYNC_MAIN:-1}" = 0 ]; then
+    echo "  $MAIN left out (SYNC_MAIN=0)"
+elif ! git merge-base --is-ancestor "$MAIN" "$AMD"; then
     echo "  $AMD is behind $MAIN: merging it"
     if ! git merge -q --no-edit -m "Merge $MAIN ($(git describe --tags "$MAIN" 2>/dev/null || git rev-parse --short "$MAIN")) into $AMD" "$MAIN"; then
         if resolved_by_rerere; then
