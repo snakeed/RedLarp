@@ -130,18 +130,26 @@ Critérios usados até aqui:
   variável aparece dos dois lados, vale o texto do upstream, com as opções
   novas que a nossa mudança acrescenta.
 
-### 4. Compilar e empacotar
+### 4. Compilar e empacotar (as duas builds)
+
+Para cada branch, com `target/shader-replace` limpo (o `build.rs` não apaga
+substitutos que a outra branch tinha, como `nvidia-od/`):
 
 ```sh
-cargo build --release -p larp
+git switch amd-1.1.11-amdtest
+rm -rf target/shader-replace && cargo build --release -p larp
+tools/package-test.sh v1.1.11-amd-redlarp-test1 v1.1.11-amd
+
+git switch amd-1.1.12
+rm -rf target/shader-replace && cargo build --release -p larp
+tools/package-test.sh "v1.1.11-amd+1.1.12-redlarp-test1" v1.1.11-amd
 ```
 
-O zip UPDATE leva `bin\larp.exe` (de `target/release/`) e
-`bin\shader-replace\` (de `target/shader-replace/`), mais um LEIA-ME com o
-commit, a base, o rótulo de cache (FULL se `crates/larp-shader`,
-`crates/larp-gpu/src/shader_cache.rs` ou `shaders/` mudaram desde a build
-anterior) e o SHA-256 do `larp.exe`. As builds ficam em
-`..\larp-amd-builds\<nome>\`, fora do repositório.
+O zip UPDATE (`bin\larp.exe` + `bin\shader-replace\`) fica em
+`..\larp-amd-builds\<nome>\`, fora do repositório, com um LEIA-ME que diz
+o commit, a base, as nossas mudanças, o rótulo de cache (FULL quando
+`crates/larp-shader`, `shader_cache.rs` ou `shaders/` mudaram desde a build
+anterior) e o SHA-256 do `larp.exe`.
 
 ### 5. Publicar
 
