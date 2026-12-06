@@ -157,6 +157,8 @@ struct Made {
     took_us: u64,
 }
 
+/// The most makings [`MADE`] keeps for a wait that may follow.
+const MADE_MOST: usize = 16_384;
 /// Makings in play by pipeline key, until a wait takes theirs.
 static MADE: Mutex<Option<HashMap<String, Made>>> = Mutex::new(None);
 /// Makings in play by cause ([`CAUSES`]).
@@ -187,7 +189,15 @@ impl Drop for Making<'_> {
         let (outcome, translate_ns) = LAST.get();
         MADE_IN_PLAY[outcome.cause()].fetch_add(1, Relaxed);
         let made = Made { outcome, translate_ns, took_us: began.elapsed().as_micros() as u64 };
-        MADE.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).insert(self.key.to_owned(), made);
+        let mut map = MADE.lock().unwrap_or_else(|e| e.into_inner());
+        let map = map.get_or_insert_with(HashMap::new);
+        // A making no wait takes stays: past this many, the oldest are not
+        // told apart from the rest, and all go (a wait for one of them then
+        // has no making of its own, as one made before play).
+        if map.len() >= MADE_MOST {
+            map.clear();
+        }
+        map.insert(self.key.to_owned(), made);
     }
 }
 
