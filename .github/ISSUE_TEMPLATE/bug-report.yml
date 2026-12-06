@@ -1,0 +1,59 @@
+name: Bug report
+description: A crash, a freeze or something wrong in a RedLarp build.
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please check first whether larp's official AMD build does the same. If it does, report it to larp too
+        (https://github.com/gamingwithhomie/larp/issues) and link it here. Never attach game files.
+  - type: input
+    id: build
+    attributes:
+      label: RedLarp build
+      placeholder: v1.1.7-amd-redlarp.1
+    validations:
+      required: true
+  - type: input
+    id: gpu
+    attributes:
+      label: Graphics card and AMD driver version
+      placeholder: Radeon RX 9070 XT 16 GB, Adrenalin 26.x.x
+    validations:
+      required: true
+  - type: dropdown
+    id: profile
+    attributes:
+      label: Console profile
+      options:
+        - Series X (series-x.cmd)
+        - Series S (series-s.cmd)
+    validations:
+      required: true
+  - type: dropdown
+    id: official
+    attributes:
+      label: Does larp's official AMD build do the same?
+      options:
+        - Not tried
+        - "Yes"
+        - "No, only RedLarp"
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, what happened instead. The error text if there was one (for example 0x887A0006).
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: |
+        Drag logs\play.log here, or run `bin\larp.exe zip-logs` and attach the zip.
+        For a GPU hang or "device removed", add `$env:LARP_D3D12_DRED = '1'` to bin\launch.ps1 and run again first.
+    validations:
+      required: true

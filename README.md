@@ -1,39 +1,80 @@
-# RedLarp
+<p align="center">
+  <img src="assets/banner.svg" alt="RedLarp: larp, tuned for AMD Radeon" width="100%">
+</p>
 
-AMD / RDNA4 fixes and optimizations for
-[larp](https://github.com/gamingwithhomie/larp), a community fork of
-[VIctory](https://github.com/Marvisak/VIctory). Every change here is made and
-tested on a Radeon RX 9070 XT first, then sent upstream as a pull request.
+<p align="center">
+  <a href="https://github.com/snakeed/RedLarp/releases"><img alt="Latest test build" src="https://img.shields.io/github/v/release/snakeed/RedLarp?include_prereleases&label=test%20build&color=E8233F"></a>
+  <img alt="AMD Radeon" src="https://img.shields.io/badge/GPU-AMD%20Radeon%20RDNA-E8233F">
+  <a href="https://github.com/gamingwithhomie/larp"><img alt="Upstream: larp" src="https://img.shields.io/badge/upstream-larp-120F12"></a>
+  <a href="LICENSE"><img alt="License: GPL-3.0-or-later" src="https://img.shields.io/badge/license-GPL--3.0--or--later-A9A1A7"></a>
+</p>
 
-**larp is the main project.** RedLarp is not a separate emulator and does not
-replace larp. It is a test bench: the AMD changes that are waiting for review
-upstream, built together on top of larp's own AMD branch, so Radeon owners can
-try them before they are merged. Once a change is merged upstream it ships in
-larp's own releases and leaves this list.
-
-**This repository contains no game files, code or assets.** It is not
-affiliated with or endorsed by the game's developer or publisher, nor by the
-larp project. Bugs in a RedLarp build belong here, not in larp's tracker,
-unless they also happen on larp's official build.
+<p align="center">
+  <a href="#download-and-install"><b>Download</b></a> ·
+  <a href="#join-the-amd-testers"><b>Join the AMD testers</b></a> ·
+  <a href="#status">Status</a> ·
+  <a href="#the-changes">Changes</a> ·
+  <a href="#how-redlarp-follows-larp">How it follows larp</a>
+</p>
 
 ---
 
-## Contents
+**RedLarp makes [larp](https://github.com/gamingwithhomie/larp) run better on
+AMD Radeon.** larp (a community fork of
+[VIctory](https://github.com/Marvisak/VIctory)) is the main project and stays
+that way: RedLarp is where its AMD problems are found, fixed, measured on real
+Radeon cards and turned into pull requests to larp. Each test build here is
+larp's own AMD branch plus the fixes that are still waiting for review, so
+Radeon owners get them sooner and larp gets them tested.
 
-- [Download and install](#download-and-install)
-- [Known issues](#known-issues)
-- [Status](#status)
-- [The changes](#the-changes)
-  - [Stability](#stability)
-  - [Loading and streaming](#loading-and-streaming)
-  - [Latency and the host](#latency-and-the-host)
-  - [Tried and shelved](#tried-and-shelved)
-- [Switches](#switches)
-- [How this repository works](#how-this-repository-works)
-- [Branches](#branches)
-- [References](#references)
-- [Credits](#credits)
-- [License](#license)
+> [!NOTE]
+> **This repository contains no game files, code or assets.** It is not
+> affiliated with or endorsed by the game's developer or publisher, nor by the
+> larp project. Problems with a RedLarp build belong here, not in larp's
+> tracker, unless they also happen on larp's official build.
+
+## Why AMD needs its own track
+
+larp is developed and tested mostly on NVIDIA cards. On Radeon the same
+translation meets a different driver and a different GPU:
+
+- **The driver's shader compiler** (`amdxc64.dll`) can crash on some
+  pipelines under parallel load, and not on the same ones every run.
+- **The view heap:** larp's AMD branch still caps it at 1,000,000 slots, below
+  what the title uses, so the title's slots past 606,782 read nothing.
+- **Latency tools differ:** NVIDIA Reflex does not exist on Radeon; AMD has
+  Anti-Lag 2, which needs its own hook at the start of the game tick.
+- **Memory and compression** (RDNA4 color compression, ReBAR, what the driver
+  allocates below 4 GiB) behave differently from NVIDIA's, so each change has
+  to be measured on a Radeon, not assumed.
+
+RedLarp's goal is that a Radeon owner gets the same experience as an NVIDIA
+owner: the title reaches the world, holds its frame rate and does not crash.
+Every change is tested on an RX 9070 XT (RDNA4) first.
+
+## Join the AMD testers
+
+The more Radeon cards run these builds, the faster AMD fixes reach larp.
+**If you play larp on AMD, this is your place.**
+
+- **Try the latest test build** ([Download and install](#download-and-install)).
+- **Send a test report**, good or bad: open an issue with the *Test report*
+  form ([GitHub](https://github.com/snakeed/RedLarp/issues/new/choose) or
+  [Codeberg](https://codeberg.org/snaked/RedLarp/issues/new/choose)). A report that
+  says "it works on my card" is as useful as a crash.
+- **Report a problem** with the *Bug report* form and attach `logs\play.log`
+  (`bin\larp.exe zip-logs` makes a zip of the logs).
+- **Watch the repository** (Releases only is enough) to hear about new builds.
+
+Cards tested so far:
+
+| Card | Architecture | VRAM | Result |
+|---|---|---|---|
+| Radeon RX 9070 XT | RDNA4 | 16 GB | Reaches the world, Series S and X profiles |
+| RDNA3 (RX 7000) | RDNA3 | | **Wanted** |
+| RDNA2 (RX 6000) | RDNA2 | | **Wanted** (larp #199 reports crashes on an RX 6900 XT) |
+| Laptops (Radeon dGPU + iGPU) | any | | **Wanted** (tests the adapter choice) |
+| 8 to 12 GB cards | any | | **Wanted** |
 
 ---
 
@@ -73,6 +114,7 @@ To go back to larp's own build, put the copy of `larp.exe` back.
 
 Every release names the exact commit it was built from (tag
 `v1.1.7-amd-redlarp.1` and so on); the source is that tag, in this repository.
+
 
 ## Known issues
 
@@ -115,9 +157,13 @@ pull requests are still open.
 
 ## The changes
 
+Click a change to read what it does and where it comes from.
+
 ### Stability
 
-**Low window below 4 GiB** (`pr/low-window`, fixes larp #385)
+<details>
+<summary><b>Low window below 4 GiB</b> (<code>pr/low-window</code>, fixes larp #385)</summary>
+
 At boot the title asks once for a placeholder of about 185 MB below 4 GiB, for
 its 32-bit graphics heap. By then the title image, its DLLs and the graphics
 driver may have taken the low addresses, so no stretch is big enough left and
@@ -126,7 +172,11 @@ reserves 256 MB below 4 GiB before anything else and splits the title's heap
 off its front. A refused 32-bit request logs what holds the low addresses.
 *Port of ReVIctory 03d164e by staticman256.*
 
-**A sampler's record in a view heap becomes a null view** (`pr/sampler-null-view`)
+</details>
+
+<details>
+<summary><b>A sampler's record in a view heap becomes a null view</b> (<code>pr/sampler-null-view</code>)</summary>
+
 The title's view heap lives in its frame allocator's memory, so a slot can
 still hold a sampler record from an earlier use. The host used to call
 `CreateSampler` on a slot of a view heap, which D3D12 only allows in a sampler
@@ -135,7 +185,11 @@ copy to the shader-visible heap later faulted inside `amdxc64.dll`. A sampler
 is never read through a view slot, so such a slot now gets a null view.
 *Port of ReVIctory c8e29fa (part A) by staticman256.*
 
-**View heap sync on `amd-test`** (`pr/amd-test-descriptor-sync`, larp #193)
+</details>
+
+<details>
+<summary><b>View heap sync on <code>amd-test</code></b> (<code>pr/amd-test-descriptor-sync</code>, larp #193)</summary>
+
 Merges of `main` into `amd-test` kept `amd-test`'s side of
 `descriptor/host.rs` and `shader_replace.rs`, so two of `main`'s changes never
 reached the AMD branch:
@@ -146,7 +200,11 @@ reached the AMD branch:
 - **#240:** integer typed buffer views get their marks, so the d16 fix for
   integer views actually runs.
 
-**Compiler crash guard** (`pr/amd-compiler-guard`, larp #208)
+</details>
+
+<details>
+<summary><b>Compiler crash guard</b> (<code>pr/amd-compiler-guard</code>, larp #208)</summary>
+
 AMD's shader compiler (`amdxc64.dll`) can crash under parallel load, and not
 on the same pipelines every run. A vectored handler catches such a crash on a
 pipeline worker. The worker is parked, the pipeline's key goes into
@@ -157,9 +215,13 @@ host failure instead of freezing. On AMD the default worker count is capped
 at 8.
 *From RedHex, after eikkapine/jaxe amd 09023980.*
 
+</details>
+
 ### Loading and streaming
 
-**BCPack strip decoder** (`pr/bcpack-strips`)
+<details>
+<summary><b>BCPack strip decoder</b> (<code>pr/bcpack-strips</code>)</summary>
+
 The decoder works through strips of 256 blocks that stay in L1 cache, rebuilds
 blocks with SWAR arithmetic, and keeps the BC6H/BC7 history rings per thread
 instead of allocating them on each call. The output is the same byte for byte:
@@ -168,7 +230,11 @@ subset, every BC6H mode, strip boundaries, errors and noise. Decoded stores
 written by the old decoder are rebuilt once.
 *From RedHex 6ed403af, after Darner 02c89696 and bfc8c50d by Andreww2009.*
 
-**DirectStorage workers and I/O modes** (`pr/dstorage-workers`)
+</details>
+
+<details>
+<summary><b>DirectStorage workers and I/O modes</b> (<code>pr/dstorage-workers</code>)</summary>
+
 - An enqueue that finds room takes only its own queue's lock, not the
   scheduler's.
 - Each worker keeps up to three read buffers and reuses them without zeroing.
@@ -185,9 +251,13 @@ random 48 KiB reads. In-game A/B runs here showed no gain beyond noise for any
 mode, so the default stays `one`.
 *From RedHex 6dd2a611 and da5e21e6, after SandBar 6e848a4d and fd3865fe by thatblend.*
 
+</details>
+
 ### Latency and the host
 
-**AMD Radeon Anti-Lag 2** (`pr/amd-antilag2`, off by default)
+<details>
+<summary><b>AMD Radeon Anti-Lag 2</b> (<code>pr/amd-antilag2</code>, off by default)</summary>
+
 The AMD driver starts each game tick as late as the card can take the frame,
 so input shows on screen sooner. It is called on the title's update thread,
 right before the tick reads input (where Reflex sleeps). There is a row in the
@@ -199,7 +269,11 @@ and X) showed no frame-time regression. Input latency has not been measured
 yet.
 *From RedHex 9ef8e0d3, after eikkapine/jaxe amd 09023980.*
 
-**Adapter choice and process priority** (`pr/amd-adapter-priority`)
+</details>
+
+<details>
+<summary><b>Adapter choice and process priority</b> (<code>pr/amd-adapter-priority</code>)</summary>
+
 - The device used to be made on DXGI's default adapter, which on a laptop is
   often the integrated GPU. It now uses the highest-performance adapter with
   shader model 6.6, unless `LARP_D3D12_ADAPTER` names one.
@@ -209,14 +283,20 @@ yet.
 
 *From RedHex, after eikkapine/jaxe amd 09023980.*
 
+</details>
+
 ### Tried and shelved
 
-**Castable sRGB formats** (`pr/amd-castable-formats`)
+<details>
+<summary><b>Castable sRGB formats</b> (<code>pr/amd-castable-formats</code>)</summary>
+
 This makes sRGB textures with unordered access typed, with a cast list, so
 that RDNA4 keeps their color compression. A full six-minute coverage run saw
 only four such textures, all in the alias pool, which the change has to leave
 alone. In this title the switch does nothing, so the branch is kept but not
 proposed.
+
+</details>
 
 ---
 
@@ -241,7 +321,7 @@ as described above.
 
 ---
 
-## How this repository works
+## How RedLarp follows larp
 
 larp stays the main project. Changes flow one way, from here to larp:
 
@@ -254,7 +334,7 @@ larp stays the main project. Changes flow one way, from here to larp:
   Codeberg (snaked/RedLarp)       ── full history, every branch and tag (backup)
 ```
 
-### Staying in step with larp
+### Step by step
 
 1. **Every change is a pull request first.** Each one lives on its own
    `pr/*` branch, made from larp's `main` (vendor-neutral fixes) or

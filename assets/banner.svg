@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 340" width="1200" height="340" role="img" aria-labelledby="title">
+  <title id="title">RedLarp: larp, tuned for AMD Radeon</title>
+  <defs>
+    <linearGradient id="topFace" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#F7F3F4"/>
+      <stop offset="100%" stop-color="#D2C9CE"/>
+    </linearGradient>
+    <linearGradient id="leftFace" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FF3B5C"/>
+      <stop offset="100%" stop-color="#C91834"/>
+    </linearGradient>
+    <linearGradient id="rightFace" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#9E132B"/>
+      <stop offset="100%" stop-color="#590C1B"/>
+    </linearGradient>
+    <linearGradient id="coreGlow" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FF6B84"/>
+      <stop offset="100%" stop-color="#E8233F"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1200" height="340" rx="20" fill="#120F12"/>
+
+  <!-- Frame-time trace: even frames after a spike -->
+  <polyline fill="none" stroke="#38272D" stroke-width="3" stroke-linejoin="round"
+    points="406,302 470,302 486,282 502,302 1112,302"/>
+  <g fill="#38272D">
+    <circle cx="406" cy="302" r="4"/><circle cx="600" cy="302" r="4"/><circle cx="856" cy="302" r="4"/><circle cx="1112" cy="302" r="4"/>
+  </g>
+
+  <!-- Hex Core mark -->
+  <g transform="translate(72 28) scale(0.85)">
+    <polygon points="160,46 259,103 259,217 160,274 61,217 61,103" fill="#26141C"/>
+    <polygon points="160,54 252,107 160,160 68,107" fill="url(#topFace)"/>
+    <polygon points="68,107 160,160 160,266 68,213" fill="url(#leftFace)"/>
+    <polygon points="252,107 252,213 160,266 160,160" fill="url(#rightFace)"/>
+    <polygon points="160,106 207,133 207,187 160,214 113,187 113,133" fill="#141016"/>
+    <polygon points="160,122 193,141 193,179 160,198 127,179 127,141" fill="url(#coreGlow)"/>
+  </g>
+
+  <!-- Wordmark drawn as paths, so it does not depend on installed fonts -->
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="13" transform="translate(406 100) scale(0.95)">
+    <!-- RED -->
+    <g stroke="#E8233F">
+      <path d="M0 72V0H26C40 0 48 8 48 20S40 40 26 40H0M26 40L48 72"/>
+      <path d="M132 0H88V72H132M88 36H124"/>
+      <path d="M172 0H190C213 0 226 14 226 36S213 72 190 72H172Z"/>
+    </g>
+    <!-- LARP -->
+    <g stroke="#F7F3F4">
+      <path d="M270 0V72H314"/>
+      <path d="M354 72L380 0L406 72M364 46H396"/>
+      <path d="M446 72V0H472C486 0 494 8 494 20S486 40 472 40H446M472 40L494 72"/>
+      <path d="M534 72V0H560C574 0 582 8 582 20S574 40 560 40H534"/>
+    </g>
+  </g>
+
+  <text x="406" y="222" fill="#F7F3F4" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="27" font-weight="600">larp, tuned for AMD Radeon.</text>
+  <text x="406" y="258" fill="#A9A1A7" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="21">Tested on RDNA first, measured, then sent upstream to larp.</text>
+</svg>

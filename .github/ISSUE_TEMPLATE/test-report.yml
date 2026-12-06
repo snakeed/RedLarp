@@ -1,0 +1,73 @@
+name: Test report
+description: Tell us how a RedLarp build runs on your Radeon, good or bad.
+title: "[Test] <card> - <build>"
+labels: ["test report"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for testing! A report that says "it works on my card" helps as much as a crash.
+        Never attach game files. Logs and settings only.
+  - type: input
+    id: build
+    attributes:
+      label: RedLarp build
+      description: The release you installed.
+      placeholder: v1.1.7-amd-redlarp.1
+    validations:
+      required: true
+  - type: input
+    id: gpu
+    attributes:
+      label: Graphics card
+      placeholder: Radeon RX 7800 XT 16 GB
+    validations:
+      required: true
+  - type: input
+    id: driver
+    attributes:
+      label: AMD driver version
+      placeholder: Adrenalin 26.x.x
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: CPU, RAM and Windows version
+      placeholder: Ryzen 7 9800X3D, 32 GB, Windows 11 24H2
+  - type: dropdown
+    id: profile
+    attributes:
+      label: Console profile
+      options:
+        - Series X (series-x.cmd)
+        - Series S (series-s.cmd)
+    validations:
+      required: true
+  - type: dropdown
+    id: result
+    attributes:
+      label: How far did it get?
+      options:
+        - Played normally
+        - Reached the world, with problems
+        - Stopped or crashed before the world
+        - Did not start
+    validations:
+      required: true
+  - type: input
+    id: fps
+    attributes:
+      label: Frame rate while playing (optional)
+      description: The F9 panel shows it. Say whether frame generation was on.
+      placeholder: 55-60 fps, frame generation off
+  - type: textarea
+    id: notes
+    attributes:
+      label: What you noticed
+      description: Stutter, freezes, visual glitches, settings you changed (F10), Anti-Lag 2 on or off.
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: Drag logs\play.log here, or run `bin\larp.exe zip-logs` and attach the zip.
