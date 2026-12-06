@@ -2147,6 +2147,10 @@ fn create() -> windows::core::Result<Host> {
                 "shader translation: killed pixels leave at the kill, not with their quad (LARP_NO_LIVE_QUADS; 0 turns it off)"
             );
         }
+        if let Some(desc) = adapter.as_ref().and_then(|a| a.GetDesc1().ok()) {
+            larp_shader::emit::set_host_vendor(desc.VendorId);
+            tracing::info!(vendor = format_args!("{:#06x}", desc.VendorId), raw_clamp = larp_shader::emit::raw_clamp(), "host device: adapter vendor");
+        }
         if native {
             set_windows_identity(adapter.as_ref().and_then(|adapter| windows_pipeline_identity(adapter, pix)));
         }
