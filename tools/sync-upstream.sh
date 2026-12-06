@@ -2,8 +2,11 @@
 # Rebuilds our AMD branch on the newest upstream LARP.
 #
 #   tools/sync-upstream.sh [branch]      rebuild (default: the current branch)
-#   tools/sync-upstream.sh --continue    after resolving a conflict by hand
-#   tools/sync-upstream.sh --abort       give up, back to where it started
+#   bash .git/sync-upstream/sync-upstream.sh --continue   after a conflict
+#   bash .git/sync-upstream/sync-upstream.sh --abort      give up
+# (during a sync the branch being built has no tools/ copy of this script,
+# so it runs the one kept beside the sync's state; the conflict message
+# prints the exact command)
 #   tools/sync-upstream.sh --plan [branch]  only say what a rebuild would do
 #
 # Base: origin/amd-test (upstream's AMD line), with origin/main merged on top
@@ -23,7 +26,11 @@ AMD="$UPSTREAM/${UPSTREAM_AMD:-amd-test}"
 MAIN="$UPSTREAM/${UPSTREAM_MAIN:-main}"
 GITDIR=$(git rev-parse --git-dir)
 STATE="$GITDIR/sync-upstream"
-TMP=sync-upstream/work
+WORK=sync-upstream/work
+# The branch being built has no copy of this script until our stack is
+# picked: a sync in progress runs the copy kept beside its state.
+SELF="$STATE/sync-upstream.sh"
+RESUME="bash \"$SELF\" --continue"
 
 say() { printf '\n== %s\n' "$*"; }
 die() { printf 'sync-upstream: %s\n' "$*" >&2; exit 1; }
@@ -46,7 +53,7 @@ pick_rest() {
             else
                 say "conflict picking $(git log -1 --format='%h %s' "$c")"
                 git diff --name-only --diff-filter=U | sed 's/^/  /'
-                echo "Resolve, 'git add' the files, then: tools/sync-upstream.sh --continue"
+                echo "Resolve, 'git add' the files, then: $RESUME"
                 exit 1
             fi
         fi
@@ -59,7 +66,7 @@ finish() {
     target=$(cat "$STATE/target")
     git branch -f "$target" HEAD
     git switch -q "$target"
-    git branch -D -q "$TMP"
+    git branch -D -q "$WORK"
     if [ "${SYNC_TEST:-1}" != 0 ]; then
         say "cargo test --workspace"
         if ! cargo test --workspace --no-fail-fast 2>&1 | grep -E '^test result|FAILED|panicked|^error' | sort | uniq -c; then
@@ -76,7 +83,8 @@ finish() {
     echo; echo "Our stack on top of upstream:"
     git log --reverse --no-merges --format='  %h %s' "$target" "^$AMD" "^$MAIN"
     echo; echo "Old tip kept as $(cat "$STATE/backup")"
-    echo "Not pushed. To publish: git push --force-with-lease codeberg $target; git push --force-with-lease fork $target"
+    echo "Not pushed. A new branch: git push -u codeberg $target; git push fork $target"
+    echo "(an already published one needs --force-with-lease: see docs/fork-sync.md, rule 5)"
     rm -rf "$STATE"
 }
 
@@ -85,7 +93,7 @@ case "${1:-}" in
     [ -d "$STATE" ] || die "no sync in progress"
     git cherry-pick --abort 2>/dev/null || git merge --abort 2>/dev/null || true
     git switch -q "$(cat "$STATE/target")"
-    git branch -D -q "$TMP" 2>/dev/null || true
+    git branch -D -q "$WORK" 2>/dev/null || true
     rm -rf "$STATE"
     echo "sync aborted"
     exit 0
@@ -108,7 +116,7 @@ case "${1:-}" in
 -*) die "unknown option $1" ;;
 esac
 
-[ -d "$STATE" ] && die "a sync is in progress: --continue or --abort"
+[ -d "$STATE" ] && die "a sync is in progress: $RESUME (or --abort)"
 [ -z "$(git status --porcelain --untracked-files=no)" ] || die "the working tree has changes; commit or stash them first"
 
 target=${1:-$(git branch --show-current)}
@@ -132,6 +140,7 @@ echo "$target" >"$STATE/target"
 backup="refs/sync-backup/$target/$(date +%Y%m%d-%H%M%S)"
 git update-ref "$backup" "$target"
 echo "$backup" >"$STATE/backup"
+cp "$0" "$SELF"
 fi
 : >"$STATE/todo"; : >"$STATE/applied"; : >"$STATE/absorbed"
 
@@ -171,7 +180,7 @@ if [ -n "${PLAN:-}" ]; then
 fi
 
 say "base: $AMD"
-git switch -q -C "$TMP" "$AMD"
+git switch -q -C "$WORK" "$AMD"
 if ! git merge-base --is-ancestor "$MAIN" "$AMD"; then
     echo "  $AMD is behind $MAIN: merging it"
     if ! git merge -q --no-edit -m "Merge $MAIN ($(git describe --tags "$MAIN" 2>/dev/null || git rev-parse --short "$MAIN")) into $AMD" "$MAIN"; then
@@ -181,7 +190,7 @@ if ! git merge-base --is-ancestor "$MAIN" "$AMD"; then
         else
             say "conflict merging $MAIN"
             git diff --name-only --diff-filter=U | sed 's/^/  /'
-            echo "Resolve, 'git add' the files, then: tools/sync-upstream.sh --continue"
+            echo "Resolve, 'git add' the files, then: $RESUME"
             exit 1
         fi
     fi
