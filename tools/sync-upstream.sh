@@ -106,6 +106,7 @@ case "${1:-}" in
     ;;
 --continue)
     [ -d "$STATE" ] || die "no sync in progress"
+    SYNC_MAIN=$(cat "$STATE/sync_main" 2>/dev/null || echo 1)
     if git rev-parse -q --verify CHERRY_PICK_HEAD >/dev/null; then
         GIT_EDITOR=true git cherry-pick --continue >/dev/null
         # The commit just resolved is the todo's first line.
@@ -146,6 +147,7 @@ echo "$target" >"$STATE/target"
 backup="refs/sync-backup/$target/$(date +%Y%m%d-%H%M%S)"
 git update-ref "$backup" "$target"
 echo "$backup" >"$STATE/backup"
+echo "${SYNC_MAIN:-1}" >"$STATE/sync_main"
 cp "$0" "$SELF"
 fi
 : >"$STATE/todo"; : >"$STATE/applied"; : >"$STATE/absorbed"
