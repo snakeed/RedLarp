@@ -960,6 +960,72 @@ impl Module {
         binding().unwrap_or(false)
     }
 
+    /// Debugging aid (fork only): whether [`REUSE`] may make instruction `i` (in block `b`)
+    /// read `first` instead. `LARP_REUSE_DENY=<word>,...` refuses the merges whose
+    /// description has any of the words; `LARP_REUSE_LOG=1` prints every merge on stderr.
+    /// The description: `bin`, `cast`, `cmp`, `select`, `extract`, `gep`, `load` or
+    /// `call:<name>`, then `same` (first in the same block) or `below` (in a block above in
+    /// the dominator tree), then `#<n>` (the merge's number in the run of the process; a
+    /// word `#<a>-<b>` refuses that range).
+    fn reuse_allowed(&self, i: u32, first: V, b: usize, home: &FxHashMap<u32, usize>) -> bool {
+        use std::sync::OnceLock;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static DENY: OnceLock<Vec<String>> = OnceLock::new();
+        static LOG: OnceLock<bool> = OnceLock::new();
+        static N: AtomicUsize = AtomicUsize::new(0);
+        let deny = DENY.get_or_init(|| {
+            std::env::var("LARP_REUSE_DENY")
+                .map(|v| v.split(',').map(|w| w.trim().to_owned()).filter(|w| !w.is_empty()).collect())
+                .unwrap_or_default()
+        });
+        let log = *LOG.get_or_init(|| std::env::var("LARP_REUSE_LOG").is_ok_and(|v| v.trim() == "1"));
+        if deny.is_empty() && !log {
+            return true;
+        }
+        let kind = match &self.insts[i as usize].op {
+            Op::Bin(..) => "bin".to_owned(),
+            Op::Cast(..) => "cast".to_owned(),
+            Op::Cmp(..) => "cmp".to_owned(),
+            Op::Select(..) => "select".to_owned(),
+            Op::Extract(..) => "extract".to_owned(),
+            Op::Gep(..) => "gep".to_owned(),
+            Op::Load(..) => "load".to_owned(),
+            Op::Call(f, _) => format!("call:{}", self.funcs[*f as usize].name),
+            _ => "other".to_owned(),
+        };
+        let place = match first {
+            V::Inst(x) if home.get(&x) == Some(&b) => "same",
+            _ => "below",
+        };
+        let n = N.fetch_add(1, Ordering::Relaxed);
+        let desc = format!("{kind} {place} #{n}");
+        let hit = |w: &String| match w.strip_prefix('#') {
+            Some(num) => match num.split_once('-') {
+                Some((a, b)) => a.parse().is_ok_and(|a: usize| a <= n) && b.parse().is_ok_and(|b: usize| n <= b),
+                None => num == n.to_string(),
+            },
+            None => desc.contains(w.as_str()),
+        };
+        let allowed = !deny.iter().any(hit);
+        if log {
+            let op = |x: u32| format!("{:?} {:?}", self.insts[x as usize].ty, self.insts[x as usize].op);
+            let first_op = match first {
+                V::Inst(x) => op(x),
+                _ => String::new(),
+            };
+            eprintln!(
+                "reuse: {desc} (inst {i} block {b} <- {first:?} block {:?}){}\n    i:     {}\n    first: {first_op}",
+                match first {
+                    V::Inst(x) => home.get(&x).copied(),
+                    _ => None,
+                },
+                if allowed { "" } else { " denied" },
+                op(i),
+            );
+        }
+        allowed
+    }
+
     /// Per instruction: how the handles `createHandleFromHeap` makes with it as their index
     /// take it, [`UNIFORM_INDEX`] and [`NON_UNIFORM_INDEX`] (0: none does).
     ///
@@ -1056,6 +1122,8 @@ impl Module {
         // (those of the blocks above it in the tree, and its own so far).
         let mut known = InstSet::default();
         let mut known_undo: Vec<(u64, u32)> = Vec::new();
+        // (debugging aid, `LARP_REUSE_DENY`: the block of each value in `known`)
+        let mut home: FxHashMap<u32, usize> = FxHashMap::default();
         // The reads of the block being walked since its last store.
         let mut read = InstSet::default();
         let mut facts = Facts::new(self.insts.len());
@@ -1194,7 +1262,13 @@ impl Module {
                 };
                 if unchanging {
                     match known.get_or_insert(&self.insts, &self.types, i) {
-                        Lookup::Hit(first) if !kinds_apart(&index_kinds, i, first) => {
+                        Lookup::Hit(first)
+                            if !kinds_apart(&index_kinds, i, first)
+                                && match class {
+                                    Effect::Pure => self.reuse_allowed(i, first, b, &home),
+                                    _ => true,
+                                } =>
+                        {
                             if let V::Inst(f) = first {
                                 index_kinds[f as usize] |= index_kinds[i as usize];
                             }
@@ -1202,7 +1276,7 @@ impl Module {
                             changed = true;
                             continue;
                         }
-                        Lookup::Hit(first) => {
+                        Lookup::Hit(first) if kinds_apart(&index_kinds, i, first) => {
                             // Apart by kind: the first of this kind, if any.
                             let V::Inst(f) = first else { unreachable!() };
                             let slot = (f, index_kinds[i as usize]);
@@ -1214,7 +1288,12 @@ impl Module {
                             alt_known.insert(slot, i);
                             alt_known_undo.push(slot);
                         }
-                        Lookup::Inserted(hash) => known_undo.push((hash, i)),
+                        // (Refused by `LARP_REUSE_DENY`: kept.)
+                        Lookup::Hit(_) => {}
+                        Lookup::Inserted(hash) => {
+                            known_undo.push((hash, i));
+                            home.insert(i, b);
+                        }
                         Lookup::Unkeyable => {}
                     }
                 }
