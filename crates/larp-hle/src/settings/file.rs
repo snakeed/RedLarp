@@ -234,6 +234,17 @@ pub(super) fn default_text() -> String {
 mod tests {
     use super::*;
 
+    /// The World page's actions are never written to the file.
+    #[test]
+    fn the_default_file_has_no_world_action() {
+        let text = default_text();
+        for s in SETTINGS.iter().filter(|s| !s.target.kept()) {
+            assert!(!text.contains(&format!("
+{} = ", s.key)), "{} in the default file", s.key);
+        }
+        assert!(SETTINGS.iter().filter(|s| s.page == Page::World).all(|s| !s.target.kept()));
+    }
+
     #[test]
     fn a_byte_order_mark_does_not_hide_the_first_line() {
         // Notepad's "UTF-8 with BOM" and PowerShell 5's `-Encoding UTF8`

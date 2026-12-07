@@ -1980,6 +1980,12 @@ const HOOKS: &[Hooks] = &[Hooks {
         set_ped_can_ragdoll: Native { rva: 0x4BD_83B0, hash: 0xA95A_B1D5_4ED7_C88F },
         set_ped_infinite_ammo_clip: Native { rva: 0x4A9_0C30, hash: 0x4943_58BE_0455_E1F9 },
         clear_player_wanted_level: Native { rva: 0x3E8_3400, hash: 0x6D73_8559_B1B4_6693 },
+        get_entity_coords: Native { rva: 0x3C0_9D00, hash: 0x6C66_0BB2_5792_A0F9 },
+        get_closest_vehicle: Native { rva: 0x4A8_24C0, hash: 0xC9BA_E7E4_AD0B_A2FC },
+        set_vehicle_doors_locked: Native { rva: 0x4A9_2FE0, hash: 0xF8A2_AA26_6908_7595 },
+        set_vehicle_doors_locked_for_ped: Native { rva: 0x4A9_2F30, hash: 0x88EA_2F09_E464_074E },
+        set_vehicle_influences_wanted_level: Native { rva: 0x4A9_3970, hash: 0x02AF_E25D_3E7B_D0BF },
+        set_vehicle_is_stolen: Native { rva: 0x4A9_3AF0, hash: 0x200D_A365_93CD_037E },
         // push rsi; sub rsp, 7E0h.
         vehicle_spawn: Function { rva: 0x301_1D30, entry: &[0x56, 0x48, 0x81, 0xEC, 0xE0, 0x07, 0x00, 0x00], rip_relative: &[] },
         // push rsi, rdi, rbx; sub rsp, 20h.
@@ -2014,7 +2020,13 @@ pub struct Native {
 /// entity); SET_VEHICLE_FIXED, CLEAR_PLAYER_WANTED_LEVEL (entity);
 /// SET_VEHICLE_DIRT_LEVEL (entity, f32); PLACE_ENTITY_ON_GROUND_PROPERLY,
 /// SET_ENTITY_INVINCIBLE, SET_PED_CAN_RAGDOLL, _SET_PED_INFINITE_AMMO_CLIP
-/// (entity, bool).
+/// (entity, bool); GET_ENTITY_COORDS (entity, bool -> a place, four f32
+/// in two cells); GET_CLOSEST_VEHICLE (a place, f32 radius, u64 model, i32
+/// flags -> entity); SET_VEHICLE_DOORS_LOCKED (entity, i32 status: 1
+/// unlocked); _SET_VEHICLE_DOORS_LOCKED_FOR_PED (entity, entity, bool);
+/// SET_VEHICLE_INFLUENCES_WANTED_LEVEL, SET_VEHICLE_IS_STOLEN (entity, bool).
+/// SET_VEHICLE_DOORS_LOCKED_FOR_ALL_PLAYERS and _REMOVE_COP_BLIP_FROM_PED
+/// do nothing in this build (their handlers only lock and unlock).
 #[derive(Debug, Clone, Copy)]
 pub struct WorldNatives {
     pub set_weather_type: Native,
@@ -2034,6 +2046,12 @@ pub struct WorldNatives {
     pub set_ped_can_ragdoll: Native,
     pub set_ped_infinite_ammo_clip: Native,
     pub clear_player_wanted_level: Native,
+    pub get_entity_coords: Native,
+    pub get_closest_vehicle: Native,
+    pub set_vehicle_doors_locked: Native,
+    pub set_vehicle_doors_locked_for_ped: Native,
+    pub set_vehicle_influences_wanted_level: Native,
+    pub set_vehicle_is_stolen: Native,
     /// `cheat_spawn_vehicle(model)`: what the title's vehicle cheats call
     /// (handlers 8, 9 and 11 to 15 of its cheat table, title+0x63B6D10,
     /// each `mov rcx, key; call`) with a model's key, the low 64 bits of

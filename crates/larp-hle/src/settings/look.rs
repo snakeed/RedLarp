@@ -205,7 +205,11 @@ fn tabs(s: &State) -> Vec<Tab> {
                             if k == "*console" {
                                 return Some(Item::Console);
                             }
-                            let o = find(k).filter(|&o| matches!(s.opts[o].def.page, Page::Picture | Page::World))?;
+                            let o = find(k).filter(|&o| match s.opts[o].def.page {
+                                Page::Picture => true,
+                                Page::World => crate::world::enabled(),
+                                Page::Untested => false,
+                            })?;
                             placed[o] = true;
                             Some(Item::Opt(o))
                         })
