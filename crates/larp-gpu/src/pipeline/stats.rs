@@ -38,8 +38,7 @@ const SLOW_LOAD: Duration = Duration::from_millis(100);
 pub(super) fn on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = std::env::var("LARP_PIPELINE_STATS")
-            .is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "on" | "true" | "yes"));
+        let on = larp_core::switch::on("LARP_PIPELINE_STATS");
         if on {
             start();
         }
