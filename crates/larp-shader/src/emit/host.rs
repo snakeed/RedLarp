@@ -112,38 +112,6 @@ fn enhanced_barriers(device: &ID3D12Device) -> windows::core::Result<()> {
     device.cast::<ID3D12Device10>().map(drop)
 }
 
-fn shader_model(device: &ID3D12Device) -> windows::core::Result<D3D_SHADER_MODEL> {
-    highest_shader_model(device, D3D_SHADER_MODEL_6_6)
-}
-
-/// The highest shader model the device runs, up to `upto`. A runtime that
-/// does not know the value asked for refuses it (`E_INVALIDARG`), so lower
-/// ones are asked in turn, down to 6.6.
-fn highest_shader_model(
-    device: &ID3D12Device,
-    upto: D3D_SHADER_MODEL,
-) -> windows::core::Result<D3D_SHADER_MODEL> {
-    let mut ask = upto;
-    loop {
-        let mut sm = D3D12_FEATURE_DATA_SHADER_MODEL {
-            HighestShaderModel: ask,
-        };
-        // SAFETY: a feature structure of the requested type and size.
-        let got = unsafe {
-            device.CheckFeatureSupport(
-                D3D12_FEATURE_SHADER_MODEL,
-                (&raw mut sm).cast(),
-                size_of_val(&sm) as u32,
-            )
-        };
-        match got {
-            Ok(()) => return Ok(sm.HighestShaderModel),
-            Err(e) if ask.0 <= D3D_SHADER_MODEL_6_6.0 => return Err(e),
-            Err(_) => ask = D3D_SHADER_MODEL(ask.0 - 1),
-        }
-    }
-}
-
 /// The PCI vendor id of the adapter [`create_preferred_device`] makes its
 /// device on, if one is made: what the runtime's device is on in the same
 /// environment, so an offline translation takes the vendor's defaults
