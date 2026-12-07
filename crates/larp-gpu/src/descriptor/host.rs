@@ -310,8 +310,13 @@ pub(crate) fn probe_view_limit() {
             };
             made.is_ok()
         };
+        // Default to `PORTABLE_VIEWS` (1,000,000): `UNCAPPED_VIEWS` (2,097,152) causes AMD
+        // device removals (`0x887A0006`) and lighting/RT shadow corruption on world entry even
+        // when `missing_wide_variants == 0`. `LARP_VIEW_HEAP=uncapped` opts back in for testing.
+        let uncapped = std::env::var("LARP_VIEW_HEAP")
+            .is_ok_and(|v| v.trim().eq_ignore_ascii_case("uncapped"));
         let missing_wide_variants = crate::shader_replace::missing_wide_variants();
-        let views = if missing_wide_variants == 0 && fits(UNCAPPED_VIEWS) {
+        let views = if uncapped && missing_wide_variants == 0 && fits(UNCAPPED_VIEWS) {
             UNCAPPED_VIEWS
         } else {
             PORTABLE_VIEWS
