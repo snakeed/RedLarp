@@ -89,7 +89,6 @@ const LAYOUT: &[(&str, &[(&str, &[&str])])] = &[
         &[
             ("look.section.mouse", &["+sensitivity", "+invert_y", "+wheel_invert"]),
             ("look.section.camera", &["first_person", "+vehicle_auto_center"]),
-            ("look.section.world", &["weather"]),
             ("look.section.vehicle", &["*keyboard_driving"]),
             ("look.section.pad", &["+controls", "+prompts", "+ds_triggers"]),
         ],
@@ -125,6 +124,7 @@ const LAYOUT: &[(&str, &[(&str, &[&str])])] = &[
             ("look.section.blur", &["motion_blur", "motion_blur_limit", "motion_blur_scale"]),
         ],
     ),
+    ("look.tab.world", &[("look.section.weather", &["weather"])]),
 ];
 
 /// The untested options' tabs, by their keys.
@@ -193,7 +193,7 @@ fn tabs(s: &State) -> Vec<Tab> {
                             if k == "*console" {
                                 return Some(Item::Console);
                             }
-                            let o = find(k).filter(|&o| s.opts[o].def.page == Page::Picture)?;
+                            let o = find(k).filter(|&o| matches!(s.opts[o].def.page, Page::Picture | Page::World))?;
                             placed[o] = true;
                             Some(Item::Opt(o))
                         })
