@@ -791,7 +791,8 @@ fn act_on_controls(s: &mut State, act: u32) {
 /// once, and given to the title at once or at the next start.
 pub(super) fn change(s: &mut State, o: usize, to: Pick) {
     let opt = &mut s.opts[o];
-    if opt.wanted == to {
+    // An action of the World page is taken again when picked again.
+    if opt.wanted == to && opt.def.target.kept() {
         return;
     }
     let (was, def) = (opt.text(opt.wanted), opt.def);

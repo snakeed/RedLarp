@@ -1963,36 +1963,87 @@ const HOOKS: &[Hooks] = &[Hooks {
         view_mode_at: 0x98,
     }),
     world: Some(WorldNatives {
-        // push rsi, rdi; sub rsp, 38h; cmp dword [rcx+10h], 0.
-        set_weather_type: Function { rva: 0x3E9_20D0, entry: &[0x56, 0x57, 0x48, 0x83, 0xEC, 0x38, 0x83, 0x79, 0x10, 0x00], rip_relative: &[] },
-        // push rsi; sub rsp, 20h; cmp dword [rcx+10h], 0.
-        clear_override_weather: Function { rva: 0x3E8_30B0, entry: &[0x56, 0x48, 0x83, 0xEC, 0x20, 0x83, 0x79, 0x10, 0x00], rip_relative: &[] },
-        clear_weather_type_persist: Function { rva: 0x3E8_3470, entry: &[0x56, 0x48, 0x83, 0xEC, 0x20, 0x83, 0x79, 0x10, 0x00], rip_relative: &[] },
-        // push rsi, rdi; sub rsp, 28h; cmp dword [rcx+10h], 0.
-        set_weather_type_frozen: Function { rva: 0x3E9_1FC0, entry: &[0x56, 0x57, 0x48, 0x83, 0xEC, 0x28, 0x83, 0x79, 0x10, 0x00], rip_relative: &[] },
+        set_weather_type: Native { rva: 0x3E9_20D0, hash: 0x01F6_A4A5_A6E8_B0E5 },
+        clear_override_weather: Native { rva: 0x3E8_30B0, hash: 0x9001_C33C_7F5C_670E },
+        clear_weather_type_persist: Native { rva: 0x3E8_3470, hash: 0xECE1_B516_27A2_01A3 },
+        set_weather_type_frozen: Native { rva: 0x3E9_1FC0, hash: 0x247E_EB50_28B5_3208 },
+        set_clock_time: Native { rva: 0x3CD_69A0, hash: 0x04D2_1127_C5AD_3A60 },
+        get_clock_hours: Native { rva: 0x3CD_0E10, hash: 0x3D4E_6E66_37D3_0DF7 },
+        get_clock_minutes: Native { rva: 0x3CD_0E60, hash: 0x47DC_2440_B1E9_DDCE },
+        pause_clock: Native { rva: 0x3CD_53C0, hash: 0x6D40_C881_B2E5_A6F3 },
+        player_ped_id: Native { rva: 0x450_4480, hash: 0x6471_F11F_F69D_8A77 },
+        get_players_last_vehicle: Native { rva: 0x450_1530, hash: 0xF4F4_E615_D069_188D },
+        set_vehicle_fixed: Native { rva: 0x4A9_3300, hash: 0x562E_51A9_867E_ED7D },
+        set_vehicle_dirt_level: Native { rva: 0x4A9_2AA0, hash: 0x116E_A2F5_8A73_CB9F },
+        place_entity_on_ground_properly: Native { rva: 0x3C0_FBB0, hash: 0x6188_D2D6_6A78_6EC4 },
+        set_entity_invincible: Native { rva: 0x3C1_4370, hash: 0x3BD9_0347_5A3C_78C9 },
+        set_ped_can_ragdoll: Native { rva: 0x4BD_83B0, hash: 0xA95A_B1D5_4ED7_C88F },
+        set_ped_infinite_ammo_clip: Native { rva: 0x4A9_0C30, hash: 0x4943_58BE_0455_E1F9 },
+        clear_player_wanted_level: Native { rva: 0x3E8_3400, hash: 0x6D73_8559_B1B4_6693 },
+        // push rsi; sub rsp, 7E0h.
+        vehicle_spawn: Function { rva: 0x301_1D30, entry: &[0x56, 0x48, 0x81, 0xEC, 0xE0, 0x07, 0x00, 0x00], rip_relative: &[] },
+        // push rsi, rdi, rbx; sub rsp, 20h.
+        health_cheat: Function { rva: 0x301_19E0, entry: &[0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x20], rip_relative: &[] },
     }),
 }];
 
-/// Script natives the layer calls itself (`larp_hle::world`), not detoured:
-/// each is the native's handler, `handler(context)`, with the context's +0
-/// the arguments (8-byte cells), +8 where a result goes and +0x10 a count
-/// (below 0, the handler only writes its own hash to the first cell). Each
-/// takes the title's lock of the natives (title+0xAAD44E0, recursive, by
-/// the thread's id in the image's TLS) around its work, and reads nothing
-/// of a script thread: called from the title's update thread
-/// (`frame_game_state_ingame_tick_q`), as its scripts call them. Only the
-/// entries are compared before a call; nothing is written.
+/// A script native's handler: where it is, and the native's hash, which
+/// the handler's own error path writes (`mov rcx, imm64`) and which is
+/// looked for in its first bytes before it is called.
+#[derive(Debug, Clone, Copy)]
+pub struct Native {
+    pub rva: usize,
+    pub hash: u64,
+}
+
+/// What the World page calls (`larp_hle::world`), nothing detoured.
+///
+/// A native's handler is `handler(context)`: the context's +0 the
+/// arguments (8-byte cells), +8 where a result goes, +0x10 a count (below 0
+/// the handler only writes its hash to the first cell). An entity (a ped,
+/// a vehicle) is a reference of two cells, as PLAYER_PED_ID gives it. Each
+/// handler takes the title's lock of the natives (title+0xAAD44E0,
+/// recursive by the thread's id in the image's TLS) around its work and
+/// reads nothing of a script thread: called from the title's update thread
+/// (`frame_game_state_ingame_tick_q`), as its scripts call them.
+///
+/// The arguments, as the handlers read them: SET_WEATHER_TYPE (u32 hash,
+/// bool, bool, bool, f32 seconds, bool, bool); _SET_WEATHER_TYPE_FROZEN,
+/// PAUSE_CLOCK (bool); SET_CLOCK_TIME (i32 h, m, s, bool); GET_CLOCK_HOURS,
+/// GET_CLOCK_MINUTES (-> i32); PLAYER_PED_ID, GET_PLAYERS_LAST_VEHICLE (->
+/// entity); SET_VEHICLE_FIXED, CLEAR_PLAYER_WANTED_LEVEL (entity);
+/// SET_VEHICLE_DIRT_LEVEL (entity, f32); PLACE_ENTITY_ON_GROUND_PROPERLY,
+/// SET_ENTITY_INVINCIBLE, SET_PED_CAN_RAGDOLL, _SET_PED_INFINITE_AMMO_CLIP
+/// (entity, bool).
 #[derive(Debug, Clone, Copy)]
 pub struct WorldNatives {
-    /// `MISC::SET_WEATHER_TYPE` (u32 hash, bool, bool, bool, f32 seconds,
-    /// bool, bool).
-    pub set_weather_type: Function,
-    /// `MISC::CLEAR_OVERRIDE_WEATHER` (no arguments).
-    pub clear_override_weather: Function,
-    /// `MISC::CLEAR_WEATHER_TYPE_PERSIST` (no arguments).
-    pub clear_weather_type_persist: Function,
-    /// `MISC::_SET_WEATHER_TYPE_FROZEN` (bool).
-    pub set_weather_type_frozen: Function,
+    pub set_weather_type: Native,
+    pub clear_override_weather: Native,
+    pub clear_weather_type_persist: Native,
+    pub set_weather_type_frozen: Native,
+    pub set_clock_time: Native,
+    pub get_clock_hours: Native,
+    pub get_clock_minutes: Native,
+    pub pause_clock: Native,
+    pub player_ped_id: Native,
+    pub get_players_last_vehicle: Native,
+    pub set_vehicle_fixed: Native,
+    pub set_vehicle_dirt_level: Native,
+    pub place_entity_on_ground_properly: Native,
+    pub set_entity_invincible: Native,
+    pub set_ped_can_ragdoll: Native,
+    pub set_ped_infinite_ammo_clip: Native,
+    pub clear_player_wanted_level: Native,
+    /// `cheat_spawn_vehicle(model)`: what the title's vehicle cheats call
+    /// (handlers 8, 9 and 11 to 15 of its cheat table, title+0x63B6D10,
+    /// each `mov rcx, key; call`) with a model's key, the low 64 bits of
+    /// MurmurHash3_x64_128 of its lower-case name. It looks the model up
+    /// and makes the vehicle in front of the player; an unknown key does
+    /// nothing. On the update thread, as the cheats run.
+    pub vehicle_spawn: Function,
+    /// The cheat table's handler 2, no arguments: the player's health and
+    /// armour.
+    pub health_cheat: Function,
 }
 
 /// The title's first-person view, which no control of its reaches
