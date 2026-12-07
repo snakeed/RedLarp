@@ -87,11 +87,25 @@ pub enum World {
     /// A vehicle of `crate::vehicles::VEHICLES` by index, in front of the
     /// player, by the title's vehicle cheat spawn.
     Spawn,
-    /// On the player's last vehicle: 0 repair, 1 clean, 2 upright.
+    /// On the player's last vehicle: 0 repair, 1 clean, 2 upright, 3 a
+    /// full tank, 4 full nitro, 5 a push forward.
     Vehicle,
-    /// On the player: 0 health and armour (the title's cheat), 1 wanted
-    /// level cleared.
+    /// The player's last vehicle takes no damage (on) or does.
+    VehicleInvincible,
+    /// The player's last vehicle's tyres never burst (on) or do.
+    BulletproofTyres,
+    /// The player is never knocked off a vehicle (on) or is as the game
+    /// has it.
+    Seatbelt,
+    /// On the player: 0 health and armour (the title's cheat), 1 the
+    /// current weapon's ammunition refilled.
     Player,
+    /// The player's stamina never runs out (on) or does.
+    InfiniteStamina,
+    /// The player's wanted level: the choice's number, 0 cleared.
+    Wanted,
+    /// How fast the game runs: [`TIME_SCALES`] by index; default 1.
+    TimeScale,
     /// The player invincible (on) or not.
     Invincible,
     /// The player never falls over (on) or does.
@@ -122,9 +136,18 @@ impl Target {
             Target::Language => Some("auto"),
             Target::FirstPerson => Some("off"),
             Target::World(World::Weather) => Some("dynamic"),
-            Target::World(World::WeatherFrozen | World::ClockPaused | World::Invincible | World::NoRagdoll | World::InfiniteAmmo) => {
-                Some("off")
-            }
+            Target::World(
+                World::WeatherFrozen
+                | World::ClockPaused
+                | World::Invincible
+                | World::NoRagdoll
+                | World::InfiniteAmmo
+                | World::VehicleInvincible
+                | World::BulletproofTyres
+                | World::Seatbelt
+                | World::InfiniteStamina,
+            ) => Some("off"),
+            Target::World(World::TimeScale) => Some("1x"),
             Target::World(_) => Some("none"),
         }
     }
@@ -254,6 +277,9 @@ pub const WEATHERS: &[&str] = &[
 /// The times of day the `clock` option offers, as (hour, minute); its two
 /// choices after them put the clock an hour on and an hour back.
 pub const CLOCK_TIMES: &[(i32, i32)] = &[(6, 0), (12, 0), (18, 30), (0, 0)];
+
+/// The game speeds the `time_scale` option offers, after its default of 1.
+pub const TIME_SCALES: &[f32] = &[0.5, 0.25];
 
 const fn world(key: &'static str, label: &'static str, about: &'static str, what: World, choices: &'static [Choice]) -> Setting {
     Setting { key, page: Page::World, label, about, target: Target::World(what), choices, when: When::Now, env: None }
@@ -576,6 +602,7 @@ pub const SETTINGS: &[Setting] = &[
         &[c("06:00", 0.0), c("12:00", 1.0), c("18:30", 2.0), c("00:00", 3.0), c("+1 h", 4.0), c("-1 h", 5.0)],
     ),
     world("clock_paused", "Stop the clock", "Stops the game's clock; off lets it run again.", World::ClockPaused, SWITCH),
+    world("time_scale", "Game speed", "Slow motion: the whole game at half or a quarter of its speed; default is normal speed.", World::TimeScale, &[c("0.5x", 0.0), c("0.25x", 1.0)]),
     spawn("spawn_cars", "Spawn: car", crate::vehicles::CARS),
     spawn("spawn_bikes", "Spawn: motorcycle or bicycle", crate::vehicles::BIKES),
     spawn("spawn_boats", "Spawn: boat", crate::vehicles::BOATS),
@@ -586,16 +613,27 @@ pub const SETTINGS: &[Setting] = &[
     world(
         "vehicle",
         "Vehicle",
-        "On the player's vehicle (the last one used): repair, clean, or set it upright. Pick it again to repeat.",
+        "On the player's vehicle (the last one used): repair, clean, set it upright, fill its tank or nitro, or push it forward. Pick it again to repeat.",
         World::Vehicle,
-        &[c("repair", 0.0), c("clean", 1.0), c("upright", 2.0)],
+        &[c("repair", 0.0), c("clean", 1.0), c("upright", 2.0), c("fuel", 3.0), c("nitro", 4.0), c("boost", 5.0)],
     ),
+    world("vehicle_invincible", "Invincible vehicle", "The player's vehicle (the last one used) takes no damage.", World::VehicleInvincible, SWITCH),
+    world("bulletproof_tyres", "Bulletproof tyres", "The tyres of the player's vehicle (the last one used) never burst.", World::BulletproofTyres, SWITCH),
+    world("seatbelt", "Seatbelt", "The player is never thrown off a motorcycle or out of a car.", World::Seatbelt, SWITCH),
     world(
         "player",
         "Player",
-        "Health and armour (the game's own cheat), or the wanted level cleared. Pick it again to repeat.",
+        "Health and armour (the game's own cheat), or the current weapon's ammunition refilled. Pick it again to repeat.",
         World::Player,
-        &[c("heal", 0.0), c("clear_wanted", 1.0)],
+        &[c("heal", 0.0), c("refill_ammo", 1.0)],
+    ),
+    world("infinite_stamina", "Infinite stamina", "The player never tires running, swimming or cycling.", World::InfiniteStamina, SWITCH),
+    world(
+        "wanted",
+        "Wanted level",
+        "Sets the player's wanted level; 0 clears it. Pick it again to repeat.",
+        World::Wanted,
+        &[c("0", 0.0), c("1", 1.0), c("2", 2.0), c("3", 3.0), c("4", 4.0), c("5", 5.0)],
     ),
     world("invincible", "Invincible", "The player takes no damage. The game may end it (death, a switch of character): pick it again.", World::Invincible, SWITCH),
     world("no_ragdoll", "Never fall over", "The player keeps their feet when hit or bumped.", World::NoRagdoll, SWITCH),
