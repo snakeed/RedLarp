@@ -188,9 +188,27 @@ git push fork amd-1.1.12
 ### 6. Atualizar os PRs no upstream
 
 ```sh
-gh pr list -R gamingwithhomie/larp --author @me --state open \
+gh pr list -R larpcity/larp --author @me --state open \
   --json number,title,baseRefName,headRefName,mergeable
 ```
+
+Todo PR aberto ou atualizado deve seguir `AGENTS.md` (seção 3) e
+`.github/PULL_REQUEST_TEMPLATE.md`:
+
+- **Template obrigatório:** `Summary`, `Root Cause / Motivation`,
+  `Shader / Pipeline Cache Impact` (`NONE` / `PARTIAL` / `FULL`),
+  `Before / After Evidence`, `Target Track & Risk Scope`,
+  `Testing & Verification` (incluindo `cargo check --workspace --features diagnostics`,
+  marcando apenas o que foi realmente executado) e `PR Quality & Hygiene Checklist`.
+- **Evidência Antes/Depois obrigatória em PRs `perf`, `shader` e `gpu`:**
+  números medidos (`larp translate --jobs 8 <path>`, delta DXIL, FPS / p99 ou
+  VRAM/RAM), confirmação de impacto **wave32 (NVIDIA) + wave64 (AMD)** em
+  `larp-shader/`, e checagem de spec D3D12/Vulkan (Debug Layer / DRED) em
+  `larp-gpu/`.
+- **Teste de regressão** obrigatório em todo PR de código/bugfix; módulos novos
+  em `crates/larp-shader/src/` fora de `emit/by_hash/*.rs` e
+  `emit/sites/table.rs` devem constar em `larp_shader::sources()`
+  (`crates/larp-shader/src/lib.rs`).
 
 - **Absorvido** (aparece em "Upstream already has these" no relatório):
   fechar o PR com um comentário apontando o commit do upstream.
@@ -200,14 +218,14 @@ gh pr list -R gamingwithhomie/larp --author @me --state open \
   ```sh
   git switch -C pr/<tema> origin/<base-do-PR>
   git cherry-pick <commit da amd-versão>
-  cargo check --workspace --all-targets && cargo test -p <crate>
+  cargo check --workspace --all-targets && cargo check --workspace --features diagnostics && cargo test -p <crate>
   git push --force-with-lease redlarp-gh pr/<tema>
   git push --force-with-lease codeberg pr/<tema>
   git push --force-with-lease fork pr/<tema>
   ```
 
   Se o conteúdo mudou (por exemplo, metade já está no upstream), atualizar
-  o título e a descrição do PR: `gh pr edit <n> -R gamingwithhomie/larp`.
+  o título e a descrição do PR: `gh pr edit <n> -R larpcity/larp`.
 - Conferir de novo: todos `MERGEABLE`.
 
 ### 7. Testar no jogo
