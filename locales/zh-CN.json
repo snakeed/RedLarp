@@ -365,6 +365,8 @@
         "setting.motion_blur_limit.label": "动态模糊上限",
         "setting.motion_blur_scale.about": "动态模糊强度，长度乘数（游戏默认 1）。",
         "setting.motion_blur_scale.label": "动态模糊强度",
+        "setting.never_wanted.about": "The player never gets a wanted level and the police leave them be; off gives the game its wanted levels back.",
+        "setting.never_wanted.label": "Never wanted",
         "setting.no_ragdoll.about": "The player keeps their feet when hit or bumped.",
         "setting.no_ragdoll.label": "Never fall over",
         "setting.nvapi_cvv.about": "针对开启了 Resizable BAR / 扩展 BAR1 (> 256 MiB) 但无法使用 D3D12 GPU_UPLOAD 的 NVIDIA 显卡（如 RTX 20 系，或 Win10 / 旧版 Win11 下的 RTX 30/40/50 系），可选启用 NVAPI CPU 可写显存 (CVV)。默认关闭，下次启动生效。",

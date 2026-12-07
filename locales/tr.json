@@ -362,6 +362,8 @@
         "setting.motion_blur_limit.label": "Bulanıklık sınırı",
         "setting.motion_blur_scale.about": "Hareket bulanıklığı gücü, uzunluk çarpanı (varsayılan 1).",
         "setting.motion_blur_scale.label": "Bulanıklık ölçeği",
+        "setting.never_wanted.about": "The player never gets a wanted level and the police leave them be; off gives the game its wanted levels back.",
+        "setting.never_wanted.label": "Never wanted",
         "setting.no_ragdoll.about": "The player keeps their feet when hit or bumped.",
         "setting.no_ragdoll.label": "Never fall over",
         "setting.nvapi_cvv.about": "D3D12 GPU_UPLOAD bulunmayan ancak Resizable BAR / genişletilmiş BAR1 (> 256 MiB) sahibi NVIDIA GPU'lar (ör. RTX 20 Turing veya Windows 10 / 24H2 öncesi Win11'de RTX 30/40/50) için isteğe bağlı NVAPI CPU-görünür VRAM. Varsayılan kapalı; sonraki başlatmada geçerlidir.",

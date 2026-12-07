@@ -362,6 +362,8 @@
         "setting.motion_blur_limit.label": "Motion blur limit",
         "setting.motion_blur_scale.about": "Strength of the motion blur, a factor on its length (the title's default is 1).",
         "setting.motion_blur_scale.label": "Motion blur scale",
+        "setting.never_wanted.about": "The player never gets a wanted level and the police leave them be; off gives the game its wanted levels back.",
+        "setting.never_wanted.label": "Never wanted",
         "setting.no_ragdoll.about": "The player keeps their feet when hit or bumped.",
         "setting.no_ragdoll.label": "Never fall over",
         "setting.nvapi_cvv.about": "Opt-in NVIDIA NVAPI CPU-visible VRAM for NVIDIA GPUs with Resizable BAR / expanded BAR1 (> 256 MiB) when D3D12 GPU_UPLOAD is unavailable (e.g. RTX 20 Turing or Windows 10 / pre-24H2 RTX 30/40/50). Off by default; takes effect on next start.",
