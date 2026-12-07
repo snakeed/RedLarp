@@ -1257,6 +1257,7 @@ pub struct Hooks {
     pub speech: Option<Speech>,
     pub audio_mix_unlock: Option<AudioMixUnlock>,
     pub first_person: Option<FirstPerson>,
+    pub world: Option<WorldNatives>,
     /// Offsets in the image of `mov r8d, 10h` (`41 B8 10 00 00 00`), the
     /// alignment each function that uploads a constant buffer passes to
     /// the transient pool's allocator for it: the deferred uploads
@@ -1961,7 +1962,38 @@ const HOOKS: &[Hooks] = &[Hooks {
         view_state: 0x507_3C20,
         view_mode_at: 0x98,
     }),
+    world: Some(WorldNatives {
+        // push rsi, rdi; sub rsp, 38h; cmp dword [rcx+10h], 0.
+        set_weather_type: Function { rva: 0x3E9_20D0, entry: &[0x56, 0x57, 0x48, 0x83, 0xEC, 0x38, 0x83, 0x79, 0x10, 0x00], rip_relative: &[] },
+        // push rsi; sub rsp, 20h; cmp dword [rcx+10h], 0.
+        clear_override_weather: Function { rva: 0x3E8_30B0, entry: &[0x56, 0x48, 0x83, 0xEC, 0x20, 0x83, 0x79, 0x10, 0x00], rip_relative: &[] },
+        clear_weather_type_persist: Function { rva: 0x3E8_3470, entry: &[0x56, 0x48, 0x83, 0xEC, 0x20, 0x83, 0x79, 0x10, 0x00], rip_relative: &[] },
+        // push rsi, rdi; sub rsp, 28h; cmp dword [rcx+10h], 0.
+        set_weather_type_frozen: Function { rva: 0x3E9_1FC0, entry: &[0x56, 0x57, 0x48, 0x83, 0xEC, 0x28, 0x83, 0x79, 0x10, 0x00], rip_relative: &[] },
+    }),
 }];
+
+/// Script natives the layer calls itself (`larp_hle::world`), not detoured:
+/// each is the native's handler, `handler(context)`, with the context's +0
+/// the arguments (8-byte cells), +8 where a result goes and +0x10 a count
+/// (below 0, the handler only writes its own hash to the first cell). Each
+/// takes the title's lock of the natives (title+0xAAD44E0, recursive, by
+/// the thread's id in the image's TLS) around its work, and reads nothing
+/// of a script thread: called from the title's update thread
+/// (`frame_game_state_ingame_tick_q`), as its scripts call them. Only the
+/// entries are compared before a call; nothing is written.
+#[derive(Debug, Clone, Copy)]
+pub struct WorldNatives {
+    /// `MISC::SET_WEATHER_TYPE` (u32 hash, bool, bool, bool, f32 seconds,
+    /// bool, bool).
+    pub set_weather_type: Function,
+    /// `MISC::CLEAR_OVERRIDE_WEATHER` (no arguments).
+    pub clear_override_weather: Function,
+    /// `MISC::CLEAR_WEATHER_TYPE_PERSIST` (no arguments).
+    pub clear_weather_type_persist: Function,
+    /// `MISC::_SET_WEATHER_TYPE_FROZEN` (bool).
+    pub set_weather_type_frozen: Function,
+}
 
 /// The title's first-person view, which no control of its reaches
 /// (`larp_hle::firstperson`). Seen working in this build on foot and in a
