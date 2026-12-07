@@ -182,6 +182,12 @@ pub fn set_host_vendor(id: u32) {
     HOST_VENDOR.store(id, std::sync::atomic::Ordering::Relaxed);
 }
 
+/// The host adapter's PCI vendor id as [`set_host_vendor`] set it (0: not
+/// known yet; [`raw_clamp`] then clamps).
+pub fn host_vendor() -> u32 {
+    HOST_VENDOR.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// `LARP_RAW_CLAMP`: whether an access through a heap or table view clamps
 /// its offset or index below 2 GiB of bytes ([`shader::Shader::op`]). The
 /// clamp keeps NVIDIA's card under vkd3d-proton from faulting on offsets
@@ -200,7 +206,7 @@ pub fn raw_clamp() -> bool {
         "1" => Some(true),
         _ => None,
     });
-    set.unwrap_or_else(|| HOST_VENDOR.load(std::sync::atomic::Ordering::Relaxed) != 0x1002)
+    set.unwrap_or_else(|| host_vendor() != 0x1002)
 }
 
 /// The clean-up passes that run over a translated program before it is

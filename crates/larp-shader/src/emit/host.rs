@@ -66,6 +66,42 @@ fn err(e: windows::core::Error) -> String {
     e.message().to_string()
 }
 
+/// Whether `desc` is a software adapter (Microsoft's Basic Render Driver or
+/// WARP), which is no hardware device.
+fn software(desc: &DXGI_ADAPTER_DESC1) -> bool {
+    desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 != 0
+        || (desc.VendorId == 0x1414 && desc.DeviceId == 0x8c)
+}
+
+/// The PCI vendor id of the card the runtime's device would be made on
+/// (`larp-gpu` host, #852: the first high-performance hardware adapter, else
+/// DXGI's default), so that an offline translation takes the vendor's
+/// defaults ([`super::raw_clamp`]) as a run on this machine does. `None`
+/// without a hardware adapter.
+pub fn preferred_vendor() -> Option<u32> {
+    // SAFETY: plain adapter queries.
+    unsafe {
+        if let Ok(factory) = CreateDXGIFactory2::<IDXGIFactory6>(DXGI_CREATE_FACTORY_FLAGS(0)) {
+            for index in 0.. {
+                let Ok(adapter) = factory.EnumAdapterByGpuPreference::<IDXGIAdapter1>(
+                    index,
+                    DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE,
+                ) else {
+                    break;
+                };
+                if let Ok(desc) = adapter.GetDesc1()
+                    && !software(&desc)
+                {
+                    return Some(desc.VendorId);
+                }
+            }
+        }
+        let factory = CreateDXGIFactory2::<IDXGIFactory4>(DXGI_CREATE_FACTORY_FLAGS(0)).ok()?;
+        let desc = factory.EnumAdapters1(0).ok()?.GetDesc1().ok()?;
+        (!software(&desc)).then_some(desc.VendorId)
+    }
+}
+
 impl Host {
     /// The default adapter, or WARP with `LARP_WARP=1`.
     pub fn new() -> Result<Self, String> {
@@ -98,9 +134,15 @@ impl Host {
                         CreateDXGIFactory2(DXGI_CREATE_FACTORY_FLAGS(0)).map_err(err)?;
                     if let Ok(adapter) = factory.EnumAdapterByLuid::<IDXGIAdapter1>(made.GetAdapterLuid())
                         && let Ok(desc) = adapter.GetDesc1()
-                        && (desc.Flags & 2 != 0 || (desc.VendorId == 0x1414 && desc.DeviceId == 0x8c))
                     {
-                        return Err("the default device is the software adapter".to_owned());
+                        if software(&desc) {
+                            return Err("the default device is the software adapter".to_owned());
+                        }
+                        // Translations then take the vendor's defaults as
+                        // the runtime's on this card would (`super::raw_clamp`).
+                        if super::host_vendor() == 0 {
+                            super::set_host_vendor(desc.VendorId);
+                        }
                     }
                 }
             }

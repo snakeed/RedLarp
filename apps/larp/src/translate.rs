@@ -194,6 +194,19 @@ pub fn run(
     if pipelines {
         Host::new().map_err(anyhow::Error::msg)?;
     }
+    // The translation as the runtime makes it on this machine's card: the
+    // vendor's defaults (`LARP_RAW_CLAMP`: no clamp on AMD) follow the
+    // adapter the runtime would choose (`Host::new` has set it already).
+    if emit::host_vendor() == 0
+        && let Some(vendor) = host::preferred_vendor()
+    {
+        emit::set_host_vendor(vendor);
+    }
+    println!(
+        "host vendor  {:#06x} (raw clamp {})",
+        emit::host_vendor(),
+        if emit::raw_clamp() { "on" } else { "off" }
+    );
     let threads =
         jobs.unwrap_or_else(|| std::thread::available_parallelism().map_or(4, |n| n.get()));
     let seen = Mutex::new(HashSet::new());
