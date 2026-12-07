@@ -10,7 +10,7 @@
 //! invincible player who dies) is picked again.
 
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use larp_game::hooks::{Function, Native, WorldNatives};
@@ -41,8 +41,18 @@ enum Ask {
 }
 
 static QUEUE: Mutex<VecDeque<Ask>> = Mutex::new(VecDeque::new());
-/// The queue has something: the one thing a tick reads while it has not.
+/// The queue has something, or a spawn's clean-up is due: the one thing a
+/// tick reads while neither.
 static PENDING: AtomicBool = AtomicBool::new(false);
+/// Ticks until a spawned vehicle's clean-up (0: none due). Read only on the
+/// update thread.
+static CLEAN_IN: AtomicU32 = AtomicU32::new(0);
+/// A spawn makes its vehicle once the model streams in: the clean-up waits
+/// about a second and a half (as CptnTrainer's).
+const CLEAN_AFTER: u32 = 90;
+/// How far from the player the spawned vehicle is looked for, in metres
+/// (the spawn puts it about 10 m ahead).
+const CLEAN_RADIUS: f32 = 20.0;
 
 /// What was found in the image: each handler's address, 0 where this build
 /// has none or its code is not the table's.
@@ -65,6 +75,12 @@ struct Found {
     set_ped_can_ragdoll: usize,
     set_ped_infinite_ammo_clip: usize,
     clear_player_wanted_level: usize,
+    get_entity_coords: usize,
+    get_closest_vehicle: usize,
+    set_vehicle_doors_locked: usize,
+    set_vehicle_doors_locked_for_ped: usize,
+    set_vehicle_influences_wanted_level: usize,
+    set_vehicle_is_stolen: usize,
     vehicle_spawn: usize,
     health_cheat: usize,
 }
@@ -192,10 +208,19 @@ pub unsafe fn install(base: usize, w: &WorldNatives) {
         set_weather_type, clear_override_weather, clear_weather_type_persist, set_weather_type_frozen,
         set_clock_time, get_clock_hours, get_clock_minutes, pause_clock, player_ped_id,
         get_players_last_vehicle, set_vehicle_fixed, set_vehicle_dirt_level, place_entity_on_ground_properly,
-        set_entity_invincible, set_ped_can_ragdoll, set_ped_infinite_ammo_clip, clear_player_wanted_level;
+        set_entity_invincible, set_ped_can_ragdoll, set_ped_infinite_ammo_clip, clear_player_wanted_level,
+        get_entity_coords, get_closest_vehicle, set_vehicle_doors_locked, set_vehicle_doors_locked_for_ped,
+        set_vehicle_influences_wanted_level, set_vehicle_is_stolen;
         vehicle_spawn, health_cheat
     );
     let _ = FOUND.set(found);
+}
+
+/// Whether the World page is wanted: `LARP_WORLD_MENU=1` (off by default).
+/// Off, the menu has no World page and nothing of the title is looked up.
+pub fn enabled() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| larp_core::switch::on("LARP_WORLD_MENU"))
 }
 
 /// Whether this build has the World page's calls.
@@ -294,10 +319,21 @@ pub fn tick() {
         return;
     }
     let Some(found) = FOUND.get() else { return };
+    let clean_in = CLEAN_IN.load(Ordering::Relaxed);
+    if clean_in > 0 {
+        CLEAN_IN.store(clean_in - 1, Ordering::Relaxed);
+        if clean_in == 1 {
+            // SAFETY: as below.
+            match unsafe { clean_spawned(found) } {
+                Ok(what) => tracing::info!("world: {what}"),
+                Err(why) => tracing::info!("world: spawn clean-up not done: {why}"),
+            }
+        }
+    }
     // Never waits for the menu's thread: a queue it holds now is taken next tick.
     let Ok(mut queue) = QUEUE.try_lock() else { return };
     let asks: Vec<Ask> = queue.drain(..).collect();
-    PENDING.store(false, Ordering::Release);
+    PENDING.store(CLEAN_IN.load(Ordering::Relaxed) > 0, Ordering::Release);
     drop(queue);
     for ask in asks {
         // SAFETY: the handlers `install` found, on the update thread, with
@@ -363,6 +399,8 @@ unsafe fn run(f: &Found, ask: Ask) -> Result<String, &'static str> {
                 ped()?;
                 let spawn: extern "system" fn(u64) = std::mem::transmute(f.vehicle_spawn);
                 spawn(key);
+                CLEAN_IN.store(CLEAN_AFTER, Ordering::Relaxed);
+                PENDING.store(true, Ordering::Release);
                 format!("vehicle {key:#018x} asked of the game's spawn")
             }
             Ask::Repair => {
@@ -413,6 +451,31 @@ unsafe fn run(f: &Found, ask: Ask) -> Result<String, &'static str> {
             }
         })
     }
+}
+
+/// The vehicle a spawn made, the closest to the player: as the player's
+/// own, not a cheat's: doors unlocked (for the player too), not stolen,
+/// and no wanted level for taking it.
+///
+/// # Safety
+/// As [`call`], with the handlers of `f`.
+unsafe fn clean_spawned(f: &Found) -> Result<String, &'static str> {
+    if f.get_entity_coords == 0 || f.get_closest_vehicle == 0 {
+        return Err("the natives that find it are missing");
+    }
+    // SAFETY: as this function's contract, each call with its native's
+    // arguments.
+    unsafe {
+        let p = entity(call(f.player_ped_id, &[])).ok_or("no player")?;
+        let here = call(f.get_entity_coords, &[p[0], p[1], 1]);
+        let near = call(f.get_closest_vehicle, &[here[0], here[1], u64::from(CLEAN_RADIUS.to_bits()), 0, 0]);
+        let v = entity(near).ok_or("no vehicle near the player")?;
+        call(f.set_vehicle_doors_locked, &[v[0], v[1], 1]);
+        call(f.set_vehicle_doors_locked_for_ped, &[v[0], v[1], p[0], p[1], 0]);
+        call(f.set_vehicle_is_stolen, &[v[0], v[1], 0]);
+        call(f.set_vehicle_influences_wanted_level, &[v[0], v[1], 0]);
+    }
+    Ok("spawned vehicle unlocked, not stolen, no wanted level".to_owned())
 }
 
 #[cfg(test)]

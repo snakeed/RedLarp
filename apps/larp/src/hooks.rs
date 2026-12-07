@@ -2262,6 +2262,9 @@ extern "C" fn first_person_select() {
 /// in the image at `base`, if it is a build we have them for; they are
 /// called from the in-game tick's hook (`ingame_ticking`).
 pub fn world(blake3_hex: &str, base: usize) {
+    if !larp_hle::world::enabled() {
+        return;
+    }
     let Some(n) = larp_game::hooks::hooks(blake3_hex).and_then(|h| h.world.as_ref()) else {
         tracing::warn!("world: no natives for this build: the weather option does nothing");
         return;
