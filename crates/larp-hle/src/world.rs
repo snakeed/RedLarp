@@ -68,9 +68,15 @@ static CLEAN_IN: AtomicU32 = AtomicU32::new(0);
 /// A spawn makes its vehicle once the model streams in: the clean-up waits
 /// about a second and a half (as CptnTrainer's).
 const CLEAN_AFTER: u32 = 90;
+/// Looks again this many ticks later while the vehicle is not there yet
+/// (a model streamed in slowly), up to [`CLEAN_TRIES`] times.
+const CLEAN_AGAIN: u32 = 60;
+const CLEAN_TRIES: u32 = 4;
+/// The looks left for the current spawn's clean-up. Update thread only.
+static CLEAN_LEFT: AtomicU32 = AtomicU32::new(0);
 /// How far from the player the spawned vehicle is looked for, in metres
-/// (the spawn puts it about 10 m ahead).
-const CLEAN_RADIUS: f32 = 20.0;
+/// (the spawn puts it about 10 m ahead; the player may have moved).
+const CLEAN_RADIUS: f32 = 40.0;
 
 /// What was found in the image: each handler's address, 0 where this build
 /// has none or its code is not the table's.
@@ -373,7 +379,15 @@ pub fn tick() {
             // SAFETY: as below.
             match unsafe { clean_spawned(found) } {
                 Ok(what) => tracing::info!("world: {what}"),
-                Err(why) => tracing::info!("world: spawn clean-up not done: {why}"),
+                Err(why) => {
+                    let left = CLEAN_LEFT.load(Ordering::Relaxed);
+                    if left > 0 {
+                        CLEAN_LEFT.store(left - 1, Ordering::Relaxed);
+                        CLEAN_IN.store(CLEAN_AGAIN, Ordering::Relaxed);
+                    } else {
+                        tracing::info!("world: spawn clean-up not done: {why}");
+                    }
+                }
             }
         }
     }
@@ -447,6 +461,7 @@ unsafe fn run(f: &Found, ask: Ask) -> Result<String, &'static str> {
                 let spawn: extern "system" fn(u64) = std::mem::transmute(f.vehicle_spawn);
                 spawn(key);
                 CLEAN_IN.store(CLEAN_AFTER, Ordering::Relaxed);
+                CLEAN_LEFT.store(CLEAN_TRIES, Ordering::Relaxed);
                 PENDING.store(true, Ordering::Release);
                 format!("vehicle {key:#018x} asked of the game's spawn")
             }
