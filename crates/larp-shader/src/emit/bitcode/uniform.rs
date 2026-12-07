@@ -183,9 +183,8 @@ impl Module {
     pub(super) fn varying(&self) -> Vec<bool> {
         let n = self.blocks.len();
         let count = self.insts.len();
-        let everything = vec![true; count];
         if n == 0 {
-            return everything;
+            return vec![true; count];
         }
         let (rpo, preds, idom) = self.analyze();
         let written = self.written_globals();
@@ -212,7 +211,7 @@ impl Module {
                     continue;
                 }
                 if !dominates(h, b) {
-                    return everything;
+                    return vec![true; count];
                 }
                 let l = *by_header.entry(h).or_insert_with(|| {
                     let mut body = vec![false; n];

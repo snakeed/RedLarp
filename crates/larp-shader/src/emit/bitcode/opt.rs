@@ -1044,6 +1044,9 @@ impl Module {
     /// the same compiler again (22 compute programs of the title on an RX 9070 XT, 25.x
     /// drivers). [`Self::merge`] keeps two such indices apart.
     fn heap_index_kinds(&self) -> Vec<u8> {
+        if !self.funcs.iter().any(|f| f.name.starts_with("dx.op.createHandleFromHeap")) {
+            return Vec::new();
+        }
         let mut kinds = vec![0u8; self.insts.len()];
         for inst in &self.insts {
             let Op::Call(f, args) = &inst.op else { continue };
@@ -1068,10 +1071,17 @@ impl Module {
         if self.blocks.is_empty() {
             return false;
         }
-        let mut index_kinds = self.heap_index_kinds();
+        let mut index_kinds = if (passes & (REUSE | LOADS)) != 0 {
+            self.heap_index_kinds()
+        } else {
+            Vec::new()
+        };
         // Two values that index handles of different kinds stay two (see
         // `heap_index_kinds`); a merge makes the kept one index both kinds.
         let kinds_apart = |kinds: &[u8], i: u32, first: V| {
+            if kinds.is_empty() {
+                return false;
+            }
             let V::Inst(f) = first else { return false };
             let (a, b) = (kinds[i as usize], kinds[f as usize]);
             a != 0 && b != 0 && a != b
@@ -1194,7 +1204,9 @@ impl Module {
                     key.push((ty.0 as usize, V::Global(u32::MAX)));
                     match joins.get(&key) {
                         Some(&first) if !kinds_apart(&index_kinds, p, first) => {
-                            if let V::Inst(f) = first {
+                            if !index_kinds.is_empty()
+                                && let V::Inst(f) = first
+                            {
                                 index_kinds[f as usize] |= index_kinds[p as usize];
                             }
                             repl[p as usize] = Some(first);
@@ -1251,7 +1263,9 @@ impl Module {
                                     _ => true,
                                 } =>
                         {
-                            if let V::Inst(f) = first {
+                            if !index_kinds.is_empty()
+                                && let V::Inst(f) = first
+                            {
                                 index_kinds[f as usize] |= index_kinds[i as usize];
                             }
                             repl[i as usize] = Some(first);
@@ -1275,7 +1289,9 @@ impl Module {
                     && let Lookup::Hit(first) = read.get_or_insert(&self.insts, &self.types, i)
                     && !kinds_apart(&index_kinds, i, first)
                 {
-                    if let V::Inst(f) = first {
+                    if !index_kinds.is_empty()
+                        && let V::Inst(f) = first
+                    {
                         index_kinds[f as usize] |= index_kinds[i as usize];
                     }
                     repl[i as usize] = Some(first);
