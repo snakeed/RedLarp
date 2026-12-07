@@ -134,7 +134,7 @@ const LAYOUT: &[(&str, &[(&str, &[&str])])] = &[
                 &["spawn_cars", "spawn_bikes", "spawn_boats", "spawn_aircraft", "spawn_utility", "spawn_emergency", "spawn_other"],
             ),
             ("look.section.vehicle", &["vehicle", "vehicle_invincible", "bulletproof_tyres", "seatbelt"]),
-            ("look.section.player", &["player", "invincible", "no_ragdoll", "infinite_ammo", "infinite_stamina", "wanted"]),
+            ("look.section.player", &["player", "invincible", "no_ragdoll", "infinite_ammo", "infinite_stamina", "wanted", "never_wanted"]),
         ],
     ),
 ];

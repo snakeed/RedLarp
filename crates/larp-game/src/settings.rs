@@ -104,6 +104,8 @@ pub enum World {
     InfiniteStamina,
     /// The player's wanted level: the choice's number, 0 cleared.
     Wanted,
+    /// The player never gets a wanted level (on) or does as the game has it.
+    NeverWanted,
     /// How fast the game runs: [`TIME_SCALES`] by index; default 1.
     TimeScale,
     /// The player invincible (on) or not.
@@ -145,7 +147,8 @@ impl Target {
                 | World::VehicleInvincible
                 | World::BulletproofTyres
                 | World::Seatbelt
-                | World::InfiniteStamina,
+                | World::InfiniteStamina
+                | World::NeverWanted,
             ) => Some("off"),
             Target::World(World::TimeScale) => Some("1x"),
             Target::World(_) => Some("none"),
@@ -600,6 +603,13 @@ pub const SETTINGS: &[Setting] = &[
         "Sets the player's wanted level; 0 clears it. Pick it again to repeat.",
         World::Wanted,
         &[c("0", 0.0), c("1", 1.0), c("2", 2.0), c("3", 3.0), c("4", 4.0), c("5", 5.0)],
+    ),
+    world(
+        "never_wanted",
+        "Never wanted",
+        "The player never gets a wanted level and the police leave them be; off gives the game its wanted levels back.",
+        World::NeverWanted,
+        SWITCH,
     ),
     world("invincible", "Invincible", "The player takes no damage. The game may end it (death, a switch of character): pick it again.", World::Invincible, SWITCH),
     world("no_ragdoll", "Never fall over", "The player keeps their feet when hit or bumped.", World::NoRagdoll, SWITCH),

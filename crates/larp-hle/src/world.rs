@@ -10,7 +10,7 @@
 //! invincible player who dies) is picked again.
 
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use larp_game::hooks::{Function, Native, WorldNatives};
@@ -47,8 +47,13 @@ enum Ask {
     InfiniteStamina(bool),
     /// A wanted level, 0 cleared.
     Wanted(i32),
+    NeverWanted(bool),
     TimeScale(f32),
 }
+
+/// The game's own most wanted level, kept while "never wanted" holds it
+/// at 0 (-1: not held).
+static MAX_WANTED: AtomicI32 = AtomicI32::new(-1);
 
 /// The push forward's speed, in m/s (about 110 km/h).
 const BOOST_SPEED: f32 = 30.0;
@@ -103,6 +108,10 @@ struct Found {
     set_stamina_depletion_multiplier: usize,
     set_player_wanted_level: usize,
     set_time_scale: usize,
+    get_max_wanted_level: usize,
+    set_max_wanted_level: usize,
+    set_police_ignore_player: usize,
+    set_wanted_suppressed: usize,
     vehicle_spawn: usize,
     health_cheat: usize,
 }
@@ -234,7 +243,8 @@ pub unsafe fn install(base: usize, w: &WorldNatives) {
         get_entity_coords, get_closest_vehicle, set_vehicle_doors_locked, set_vehicle_doors_locked_for_ped,
         set_vehicle_influences_wanted_level, set_vehicle_is_stolen, set_vehicle_tyres_can_burst,
         set_petrol_level_fraction, set_nitrous_level, set_vehicle_forward_speed, set_ped_can_be_knocked_off_vehicle,
-        refill_ammo_in_current_ped_weapon, set_stamina_depletion_multiplier, set_player_wanted_level, set_time_scale;
+        refill_ammo_in_current_ped_weapon, set_stamina_depletion_multiplier, set_player_wanted_level, set_time_scale,
+        get_max_wanted_level, set_max_wanted_level, set_police_ignore_player, set_wanted_suppressed;
         vehicle_spawn, health_cheat
     );
     let _ = FOUND.set(found);
@@ -298,6 +308,7 @@ pub fn from_menu(what: World, value: Option<f64>) {
             Some(level) => Ask::Wanted(level.min(5) as i32),
             None => return,
         },
+        World::NeverWanted => Ask::NeverWanted(on),
         World::TimeScale => Ask::TimeScale(index.and_then(|i| TIME_SCALES.get(i)).copied().unwrap_or(1.0)),
         World::Invincible => Ask::Invincible(on),
         World::NoRagdoll => Ask::NoRagdoll(on),
@@ -516,6 +527,32 @@ unsafe fn run(f: &Found, ask: Ask) -> Result<String, &'static str> {
                     call(f.clear_player_wanted_level, &p);
                 }
                 format!("wanted level {level}")
+            }
+            Ask::NeverWanted(on) => {
+                let p = ped()?;
+                // The most wanted level 0 (the game's own put back after),
+                // the police ignoring the player and wanted levels
+                // suppressed: all three held by the game, nothing per frame.
+                let max = if on {
+                    let was = call(f.get_max_wanted_level, &[])[0] as i32;
+                    if MAX_WANTED.load(Ordering::Relaxed) < 0 {
+                        MAX_WANTED.store(was.clamp(1, 6), Ordering::Relaxed);
+                    }
+                    0
+                } else {
+                    match MAX_WANTED.swap(-1, Ordering::Relaxed) {
+                        -1 => 5,
+                        was => was,
+                    }
+                };
+                call(f.set_max_wanted_level, &[max as u64]);
+                call(f.set_police_ignore_player, &[p[0], p[1], u64::from(on)]);
+                call(f.set_wanted_suppressed, &[u64::from(on)]);
+                if on {
+                    call(f.set_player_wanted_level, &[p[0], p[1], 0]);
+                    call(f.clear_player_wanted_level, &p);
+                }
+                format!("never wanted: {on} (most wanted level {max})")
             }
             Ask::TimeScale(scale) => {
                 call(f.set_time_scale, &[u64::from(scale.to_bits())]);

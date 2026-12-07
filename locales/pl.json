@@ -350,6 +350,8 @@
         "setting.motion_blur_limit.label": "Limit rozmycia ruchu",
         "setting.motion_blur_scale.about": "Siła rozmycia ruchu jako mnożnik długości (domyślnie 1).",
         "setting.motion_blur_scale.label": "Siła rozmycia ruchu",
+        "setting.never_wanted.about": "The player never gets a wanted level and the police leave them be; off gives the game its wanted levels back.",
+        "setting.never_wanted.label": "Never wanted",
         "setting.no_ragdoll.about": "The player keeps their feet when hit or bumped.",
         "setting.no_ragdoll.label": "Never fall over",
         "setting.nvapi_cvv.about": "Opcjonalna pamięć VRAM widoczna dla CPU przez NVIDIA NVAPI dla kart NVIDIA z Resizable BAR / rozszerzonym BAR1 (> 256 MiB) bez D3D12 GPU_UPLOAD (np. RTX 20 Turing lub RTX 30/40/50 na Windows 10 / przed Win11 24H2). Domyślnie wyłączone; działa od następnego uruchomienia.",

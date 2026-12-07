@@ -352,6 +352,8 @@
         "setting.motion_blur_limit.label": "Límite del desenfoque",
         "setting.motion_blur_scale.about": "Fuerza del desenfoque, un factor sobre su longitud (el del juego es 1).",
         "setting.motion_blur_scale.label": "Escala del desenfoque",
+        "setting.never_wanted.about": "El jugador nunca tiene nivel de búsqueda y la policía lo deja en paz; apagado, el juego vuelve a dar niveles de búsqueda.",
+        "setting.never_wanted.label": "Nunca buscado",
         "setting.no_ragdoll.about": "The player keeps their feet when hit or bumped.",
         "setting.no_ragdoll.label": "Never fall over",
         "setting.nvapi_cvv.about": "VRAM visible por CPU vía NVIDIA NVAPI (opcional) para GPU NVIDIA con Resizable BAR / BAR1 ampliado (> 256 MiB) cuando D3D12 GPU_UPLOAD no está disponible (p. ej. RTX 20 Turing o RTX 30/40/50 en Windows 10 / pre-24H2). Desactivado por defecto; se aplica en el próximo arranque.",

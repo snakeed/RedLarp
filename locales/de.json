@@ -354,6 +354,8 @@
         "setting.motion_blur_limit.label": "Motion-Blur-Limit",
         "setting.motion_blur_scale.about": "Stärke der Bewegungsunschärfe als Längenfaktor (Titelstandard ist 1).",
         "setting.motion_blur_scale.label": "Motion-Blur-Stärke",
+        "setting.never_wanted.about": "Der Spieler bekommt nie ein Fahndungslevel und die Polizei lässt ihn in Ruhe; aus gibt dem Spiel seine Fahndungslevel zurück.",
+        "setting.never_wanted.label": "Nie gesucht",
         "setting.no_ragdoll.about": "The player keeps their feet when hit or bumped.",
         "setting.no_ragdoll.label": "Never fall over",
         "setting.nvapi_cvv.about": "Optionales NVIDIA NVAPI CPU-sichtbares VRAM für NVIDIA-GPUs mit Resizable BAR / erweitertem BAR1 (> 256 MiB) ohne D3D12 GPU_UPLOAD (z. B. RTX 20 Turing oder RTX 30/40/50 unter Windows 10 / vor Win11 24H2). Standardmäßig aus; wirkt ab dem nächsten Start.",
