@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use larp_game::hooks::{Function, Native, WorldNatives};
-use larp_game::settings::{CLOCK_TIMES, WEATHERS, World};
+use larp_game::settings::{CLOCK_TIMES, TIME_SCALES, WEATHERS, World};
 
 /// How long a weather change takes, in seconds (as the title's scripts ask).
 const TRANSITION_SECONDS: f32 = 5.0;
@@ -33,12 +33,25 @@ enum Ask {
     Repair,
     Clean,
     Upright,
+    Fuel,
+    Nitro,
+    Boost,
+    VehicleInvincible(bool),
+    BulletproofTyres(bool),
+    Seatbelt(bool),
     Heal,
-    ClearWanted,
+    RefillAmmo,
     Invincible(bool),
     NoRagdoll(bool),
     InfiniteAmmo(bool),
+    InfiniteStamina(bool),
+    /// A wanted level, 0 cleared.
+    Wanted(i32),
+    TimeScale(f32),
 }
+
+/// The push forward's speed, in m/s (about 110 km/h).
+const BOOST_SPEED: f32 = 30.0;
 
 static QUEUE: Mutex<VecDeque<Ask>> = Mutex::new(VecDeque::new());
 /// The queue has something, or a spawn's clean-up is due: the one thing a
@@ -81,6 +94,15 @@ struct Found {
     set_vehicle_doors_locked_for_ped: usize,
     set_vehicle_influences_wanted_level: usize,
     set_vehicle_is_stolen: usize,
+    set_vehicle_tyres_can_burst: usize,
+    set_petrol_level_fraction: usize,
+    set_nitrous_level: usize,
+    set_vehicle_forward_speed: usize,
+    set_ped_can_be_knocked_off_vehicle: usize,
+    refill_ammo_in_current_ped_weapon: usize,
+    set_stamina_depletion_multiplier: usize,
+    set_player_wanted_level: usize,
+    set_time_scale: usize,
     vehicle_spawn: usize,
     health_cheat: usize,
 }
@@ -210,7 +232,9 @@ pub unsafe fn install(base: usize, w: &WorldNatives) {
         get_players_last_vehicle, set_vehicle_fixed, set_vehicle_dirt_level, place_entity_on_ground_properly,
         set_entity_invincible, set_ped_can_ragdoll, set_ped_infinite_ammo_clip, clear_player_wanted_level,
         get_entity_coords, get_closest_vehicle, set_vehicle_doors_locked, set_vehicle_doors_locked_for_ped,
-        set_vehicle_influences_wanted_level, set_vehicle_is_stolen;
+        set_vehicle_influences_wanted_level, set_vehicle_is_stolen, set_vehicle_tyres_can_burst,
+        set_petrol_level_fraction, set_nitrous_level, set_vehicle_forward_speed, set_ped_can_be_knocked_off_vehicle,
+        refill_ammo_in_current_ped_weapon, set_stamina_depletion_multiplier, set_player_wanted_level, set_time_scale;
         vehicle_spawn, health_cheat
     );
     let _ = FOUND.set(found);
@@ -256,13 +280,25 @@ pub fn from_menu(what: World, value: Option<f64>) {
             Some(0) => Ask::Repair,
             Some(1) => Ask::Clean,
             Some(2) => Ask::Upright,
+            Some(3) => Ask::Fuel,
+            Some(4) => Ask::Nitro,
+            Some(5) => Ask::Boost,
             _ => return,
         },
+        World::VehicleInvincible => Ask::VehicleInvincible(on),
+        World::BulletproofTyres => Ask::BulletproofTyres(on),
+        World::Seatbelt => Ask::Seatbelt(on),
         World::Player => match index {
             Some(0) => Ask::Heal,
-            Some(1) => Ask::ClearWanted,
+            Some(1) => Ask::RefillAmmo,
             _ => return,
         },
+        World::InfiniteStamina => Ask::InfiniteStamina(on),
+        World::Wanted => match index {
+            Some(level) => Ask::Wanted(level.min(5) as i32),
+            None => return,
+        },
+        World::TimeScale => Ask::TimeScale(index.and_then(|i| TIME_SCALES.get(i)).copied().unwrap_or(1.0)),
         World::Invincible => Ask::Invincible(on),
         World::NoRagdoll => Ask::NoRagdoll(on),
         World::InfiniteAmmo => Ask::InfiniteAmmo(on),
@@ -428,10 +464,62 @@ unsafe fn run(f: &Found, ask: Ask) -> Result<String, &'static str> {
                 cheat();
                 "health and armour".to_owned()
             }
-            Ask::ClearWanted => {
+            Ask::Fuel => {
+                let v = vehicle()?;
+                call(f.set_petrol_level_fraction, &[v[0], v[1], u64::from(1.0f32.to_bits())]);
+                "vehicle's tank filled".to_owned()
+            }
+            Ask::Nitro => {
+                let v = vehicle()?;
+                call(f.set_nitrous_level, &[v[0], v[1], u64::from(1.0f32.to_bits())]);
+                "vehicle's nitro filled".to_owned()
+            }
+            Ask::Boost => {
+                let v = vehicle()?;
+                call(f.set_vehicle_forward_speed, &[v[0], v[1], u64::from(BOOST_SPEED.to_bits()), 0]);
+                format!("vehicle pushed to {BOOST_SPEED} m/s")
+            }
+            Ask::VehicleInvincible(on) => {
+                let v = vehicle()?;
+                call(f.set_entity_invincible, &[v[0], v[1], u64::from(on)]);
+                format!("vehicle invincible: {on}")
+            }
+            Ask::BulletproofTyres(on) => {
+                let v = vehicle()?;
+                // The native's "can burst": the opposite.
+                call(f.set_vehicle_tyres_can_burst, &[v[0], v[1], u64::from(!on)]);
+                format!("bulletproof tyres: {on}")
+            }
+            Ask::Seatbelt(on) => {
                 let p = ped()?;
-                call(f.clear_player_wanted_level, &p);
-                "wanted level cleared".to_owned()
+                // The knock-off state: 1 never, 0 the game's own.
+                call(f.set_ped_can_be_knocked_off_vehicle, &[p[0], p[1], u64::from(on)]);
+                format!("seatbelt: {on}")
+            }
+            Ask::RefillAmmo => {
+                let p = ped()?;
+                let done = call(f.refill_ammo_in_current_ped_weapon, &p)[0] & 0xFF != 0;
+                format!("current weapon's ammunition refilled: {done}")
+            }
+            Ask::InfiniteStamina(on) => {
+                let p = ped()?;
+                let by: f32 = if on { 0.0 } else { 1.0 };
+                call(f.set_stamina_depletion_multiplier, &[p[0], p[1], u64::from(by.to_bits())]);
+                format!("infinite stamina: {on}")
+            }
+            Ask::Wanted(level) => {
+                let p = ped()?;
+                call(f.set_player_wanted_level, &[p[0], p[1], level as u64]);
+                if level == 0 {
+                    // Cleared, the wanted state too (else the HUD may keep
+                    // its stars, as CptnTrainer saw).
+                    call(f.clear_player_wanted_level, &p);
+                }
+                format!("wanted level {level}")
+            }
+            Ask::TimeScale(scale) => {
+                call(f.set_time_scale, &[u64::from(scale.to_bits())]);
+                format!("game speed {scale}")
             }
             Ask::Invincible(on) => {
                 let p = ped()?;

@@ -1986,6 +1986,15 @@ const HOOKS: &[Hooks] = &[Hooks {
         set_vehicle_doors_locked_for_ped: Native { rva: 0x4A9_2F30, hash: 0x88EA_2F09_E464_074E },
         set_vehicle_influences_wanted_level: Native { rva: 0x4A9_3970, hash: 0x02AF_E25D_3E7B_D0BF },
         set_vehicle_is_stolen: Native { rva: 0x4A9_3AF0, hash: 0x200D_A365_93CD_037E },
+        set_vehicle_tyres_can_burst: Native { rva: 0x4A9_4D40, hash: 0xCAEF_901A_142F_5B16 },
+        set_petrol_level_fraction: Native { rva: 0x4A9_0D90, hash: 0x27AF_2B2C_B362_AC7B },
+        set_nitrous_level: Native { rva: 0x4A9_07B0, hash: 0xF860_8BD9_6BB7_A1E7 },
+        set_vehicle_forward_speed: Native { rva: 0x4A9_33C0, hash: 0x60ED_0918_0606_D50B },
+        set_ped_can_be_knocked_off_vehicle: Native { rva: 0x4BF_8DA0, hash: 0xE4B8_83B7_859A_CA96 },
+        refill_ammo_in_current_ped_weapon: Native { rva: 0x4A8_CA20, hash: 0x543F_AA0B_F5D5_4848 },
+        set_stamina_depletion_multiplier: Native { rva: 0x4BD_B850, hash: 0x7A27_6DB4_10A5_C2DD },
+        set_player_wanted_level: Native { rva: 0x3E9_1DB0, hash: 0x88C9_7E5E_37D8_2C5F },
+        set_time_scale: Native { rva: 0x3E9_1720, hash: 0xAF7A_B7A9_697D_509F },
         // push rsi; sub rsp, 7E0h.
         vehicle_spawn: Function { rva: 0x301_1D30, entry: &[0x56, 0x48, 0x81, 0xEC, 0xE0, 0x07, 0x00, 0x00], rip_relative: &[] },
         // push rsi, rdi, rbx; sub rsp, 20h.
@@ -2024,7 +2033,13 @@ pub struct Native {
 /// in two cells); GET_CLOSEST_VEHICLE (a place, f32 radius, u64 model, i32
 /// flags -> entity); SET_VEHICLE_DOORS_LOCKED (entity, i32 status: 1
 /// unlocked); _SET_VEHICLE_DOORS_LOCKED_FOR_PED (entity, entity, bool);
-/// SET_VEHICLE_INFLUENCES_WANTED_LEVEL, SET_VEHICLE_IS_STOLEN (entity, bool).
+/// SET_VEHICLE_INFLUENCES_WANTED_LEVEL, SET_VEHICLE_IS_STOLEN,
+/// SET_VEHICLE_TYRES_CAN_BURST (entity, bool); _SET_PETROL_LEVEL_FRACTION,
+/// _SET_NITROUS_LEVEL, _SET_STAMINA_DEPLETION_MULTIPLIER (entity, f32);
+/// SET_VEHICLE_FORWARD_SPEED (entity, f32 m/s, bool);
+/// SET_PED_CAN_BE_KNOCKED_OFF_VEHICLE, SET_PLAYER_WANTED_LEVEL (entity,
+/// i32); _REFILL_AMMO_IN_CURRENT_PED_WEAPON (entity -> bool);
+/// SET_TIME_SCALE (f32).
 /// SET_VEHICLE_DOORS_LOCKED_FOR_ALL_PLAYERS and _REMOVE_COP_BLIP_FROM_PED
 /// do nothing in this build (their handlers only lock and unlock).
 #[derive(Debug, Clone, Copy)]
@@ -2052,6 +2067,15 @@ pub struct WorldNatives {
     pub set_vehicle_doors_locked_for_ped: Native,
     pub set_vehicle_influences_wanted_level: Native,
     pub set_vehicle_is_stolen: Native,
+    pub set_vehicle_tyres_can_burst: Native,
+    pub set_petrol_level_fraction: Native,
+    pub set_nitrous_level: Native,
+    pub set_vehicle_forward_speed: Native,
+    pub set_ped_can_be_knocked_off_vehicle: Native,
+    pub refill_ammo_in_current_ped_weapon: Native,
+    pub set_stamina_depletion_multiplier: Native,
+    pub set_player_wanted_level: Native,
+    pub set_time_scale: Native,
     /// `cheat_spawn_vehicle(model)`: what the title's vehicle cheats call
     /// (handlers 8, 9 and 11 to 15 of its cheat table, title+0x63B6D10,
     /// each `mov rcx, key; call`) with a model's key, the low 64 bits of

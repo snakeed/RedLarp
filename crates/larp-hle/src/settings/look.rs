@@ -128,13 +128,13 @@ const LAYOUT: &[(&str, &[(&str, &[&str])])] = &[
         "look.tab.world",
         &[
             ("look.section.weather", &["weather", "weather_frozen"]),
-            ("look.section.clock", &["clock", "clock_paused"]),
+            ("look.section.clock", &["clock", "clock_paused", "time_scale"]),
             (
                 "look.section.spawn",
                 &["spawn_cars", "spawn_bikes", "spawn_boats", "spawn_aircraft", "spawn_utility", "spawn_emergency", "spawn_other"],
             ),
-            ("look.section.vehicle", &["vehicle"]),
-            ("look.section.player", &["player", "invincible", "no_ragdoll", "infinite_ammo"]),
+            ("look.section.vehicle", &["vehicle", "vehicle_invincible", "bulletproof_tyres", "seatbelt"]),
+            ("look.section.player", &["player", "invincible", "no_ragdoll", "infinite_ammo", "infinite_stamina", "wanted"]),
         ],
     ),
 ];
