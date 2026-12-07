@@ -1538,10 +1538,11 @@ impl Queue {
         Some(prev == NOT_QUEUED)
     }
 
-    fn pop(&mut self) -> Option<Arc<Pending>> {
+    fn pop(&mut self) -> Option<(Arc<Pending>, bool)> {
         // A requested entry can have been claimed by a title thread ([`claim`]).
         let requested = std::iter::from_fn(|| self.requested.pop_front())
             .find(|p| p.queue_state.load(Ordering::Relaxed) == REQUESTED);
+        let is_requested = requested.is_some();
         // A queued entry can have been asked for since, and claimed.
         let p = requested
             .or_else(|| {
@@ -1553,7 +1554,7 @@ impl Queue {
                     .find(|p| p.queue_state.load(Ordering::Relaxed) == QUEUED)
             })?;
         p.queue_state.store(MAKING, Ordering::Relaxed);
-        Some(p)
+        Some((p, is_requested))
     }
 }
 static QUEUE: Mutex<Queue> = Mutex::new(Queue::new());
@@ -1582,11 +1583,11 @@ fn start(p: &Arc<Pending>, priority: u8) {
     }
 }
 
-fn next() -> Arc<Pending> {
+fn next() -> (Arc<Pending>, bool) {
     let mut queue = QUEUE.lock().unwrap_or_else(|e| e.into_inner());
     loop {
-        if let Some(p) = queue.pop() {
-            return p;
+        if let Some(item) = queue.pop() {
+            return item;
         }
         queue = AVAILABLE.wait(queue).unwrap_or_else(|e| e.into_inner());
     }
@@ -1750,8 +1751,10 @@ fn parse_raise_in_hold(value: Option<&str>) -> bool {
 const RAISE_IN_HOLD_DEFAULT: bool = false;
 
 /// Whether a worker runs at normal priority for the pipeline it makes next.
-fn raised_now(holding: bool, raise_in_hold: bool) -> bool {
-    holding && raise_in_hold
+/// Elevates priority when a draw/dispatch actively asked for the pipeline or a
+/// title thread is blocked waiting, avoiding priority inversion against game threads.
+fn raised_now(holding: bool, raise_in_hold: bool, requested: bool, waiting_in_play: bool) -> bool {
+    requested || waiting_in_play || (holding && raise_in_hold)
 }
 
 /// Starts one pipeline worker. A worker the driver's compiler crashes under
@@ -1778,11 +1781,16 @@ fn spawn_worker_slot(hold_role: Option<(usize, usize)>) -> bool {
                 return;
             }
             let asked = Instant::now();
-            let p = next();
+            let (p, requested) = next();
             // Below the title's own threads (loading, recording),
-            // but not while it is held at its menu, where it has
-            // little to do ([`raise_in_hold`]).
-            let raise = raised_now(holding_input(), raise_in_hold());
+            // unless a draw requested this pipeline, a title thread is waiting,
+            // or it is held at its menu ([`raise_in_hold`]).
+            let raise = raised_now(
+                holding_input(),
+                raise_in_hold(),
+                requested,
+                IN_WAIT.load(Ordering::Relaxed) > 0,
+            );
             if raised != Some(raise) {
                 raised = Some(raise);
                 // SAFETY: a plain call on our own thread.
@@ -2501,8 +2509,17 @@ mod tests {
         Arc::new(Pending::new(vec![shader], None))
     }
 
+    #[test]
+    fn raised_now_elevates_for_requested_or_waiting_threads() {
+        assert!(!raised_now(false, false, false, false));
+        assert!(raised_now(false, false, true, false));
+        assert!(raised_now(false, false, false, true));
+        assert!(raised_now(true, true, false, false));
+        assert!(!raised_now(true, false, false, false));
+    }
+
     fn drained(queue: &mut Queue) -> Vec<String> {
-        std::iter::from_fn(|| queue.pop()).map(|p| p.shaders[0].hash.clone()).collect()
+        std::iter::from_fn(|| queue.pop()).map(|(p, _)| p.shaders[0].hash.clone()).collect()
     }
 
     #[test]
@@ -2579,11 +2596,11 @@ mod tests {
     }
 
     #[test]
-    fn workers_are_raised_only_while_the_title_is_held_and_only_if_asked() {
-        assert!(raised_now(true, true));
-        assert!(!raised_now(false, true));
-        assert!(!raised_now(true, false));
-        assert!(!raised_now(false, false));
+    fn without_a_request_or_a_wait_workers_are_raised_only_while_held_and_only_if_asked() {
+        assert!(raised_now(true, true, false, false));
+        assert!(!raised_now(false, true, false, false));
+        assert!(!raised_now(true, false, false, false));
+        assert!(!raised_now(false, false, false, false));
     }
 
     #[test]
