@@ -486,28 +486,32 @@ impl Module {
 /// stderr with its index; `=<i>,<a>-<b>,...` lists them too and makes only those indices.
 /// `None` when unset; `Some(None)` for all.
 #[allow(clippy::option_option)]
-fn debug_only() -> Option<Option<std::collections::HashSet<usize>>> {
-    let v = std::env::var("LARP_UNIFORM_LOADS_ONLY").ok()?;
-    let v = v.trim();
-    if v.is_empty() || v.eq_ignore_ascii_case("all") {
-        return Some(None);
-    }
-    let mut set = std::collections::HashSet::new();
-    for part in v.split(',').map(str::trim).filter(|p| !p.is_empty()) {
-        match part.split_once('-') {
-            Some((a, b)) => {
-                if let (Ok(a), Ok(b)) = (a.trim().parse::<usize>(), b.trim().parse::<usize>()) {
-                    set.extend(a..=b);
+fn debug_only() -> &'static Option<Option<std::collections::HashSet<usize>>> {
+    static ONLY: std::sync::OnceLock<Option<Option<std::collections::HashSet<usize>>>> =
+        std::sync::OnceLock::new();
+    ONLY.get_or_init(|| {
+        let v = std::env::var("LARP_UNIFORM_LOADS_ONLY").ok()?;
+        let v = v.trim();
+        if v.is_empty() || v.eq_ignore_ascii_case("all") {
+            return Some(None);
+        }
+        let mut set = std::collections::HashSet::new();
+        for part in v.split(',').map(str::trim).filter(|p| !p.is_empty()) {
+            match part.split_once('-') {
+                Some((a, b)) => {
+                    if let (Ok(a), Ok(b)) = (a.trim().parse::<usize>(), b.trim().parse::<usize>()) {
+                        set.extend(a..=b);
+                    }
                 }
-            }
-            None => {
-                if let Ok(i) = part.parse() {
-                    set.insert(i);
+                None => {
+                    if let Ok(i) = part.parse() {
+                        set.insert(i);
+                    }
                 }
             }
         }
-    }
-    Some(Some(set))
+        Some(Some(set))
+    })
 }
 
 #[cfg(test)]
