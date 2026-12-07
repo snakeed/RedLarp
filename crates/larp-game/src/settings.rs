@@ -173,6 +173,9 @@ pub enum Page {
     Picture,
     /// Fields the title reads whose effect on this host is not known.
     Untested,
+    /// The game world (`larp_hle::world`): actions on the running game,
+    /// such as its weather, not settings; a page of its own.
+    World,
 }
 
 /// One value offered: its text in the file and the menu, and the number
@@ -496,7 +499,7 @@ pub const SETTINGS: &[Setting] = &[
     },
     Setting {
         key: "weather",
-        page: Page::Picture,
+        page: Page::World,
         label: "Weather",
         about: "Sets the game's weather (a 5 s transition); default gives the game its own weather back. For this session only: not saved. Game build 1.0.2.1 only.",
         target: Target::Weather,

@@ -95,10 +95,11 @@ const ABOUT_ROWS: usize = 2;
 /// Rows of when its change takes effect.
 const EFFECT_ROWS: usize = 2;
 
-const PAGE_COUNT: usize = 3;
+const PAGE_COUNT: usize = 4;
 const TAB_PICTURE: usize = 0;
 const TAB_CONTROLS: usize = 1;
 const TAB_UNTESTED: usize = 2;
+const TAB_WORLD: usize = 3;
 
 /// Look sensitivity multiplier presets offered in `F10 -> Controls`.
 const SENS_STEPS: &[f32] = &[
@@ -259,6 +260,7 @@ fn on_page(s: &State, page: usize) -> Vec<usize> {
     let target = match page {
         TAB_PICTURE => Page::Picture,
         TAB_UNTESTED => Page::Untested,
+        TAB_WORLD => Page::World,
         _ => return Vec::new(),
     };
     let mut list: Vec<usize> = (0..s.opts.len())
@@ -1009,6 +1011,7 @@ fn title_row(page: usize) -> Row {
         larp_core::i18n::text("menu.page.picture"),
         larp_core::i18n::lookup("menu.page.controls").unwrap_or("Controls"),
         larp_core::i18n::text("menu.page.untested"),
+        larp_core::i18n::text("menu.page.world"),
     ];
     let tabs_width: u16 = page_names
         .iter()
@@ -1256,6 +1259,7 @@ fn show_classic(s: &State) {
     rows.push(title_row(page));
     let about_page = match page {
         TAB_PICTURE => larp_core::i18n::text("menu.page_about.picture"),
+        TAB_WORLD => larp_core::i18n::text("menu.page_about.world"),
         _ => larp_core::i18n::text("menu.page_about.untested"),
     };
     rows.push(row(
