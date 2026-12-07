@@ -1,36 +1,78 @@
-//! The game's weather from the menu (`larp_game::settings::Target::Weather`),
-//! by the title's own script natives (`larp_game::hooks::WorldNatives`).
+//! The menu's World page (`larp_game::settings::Target::World`): the
+//! game's weather and clock, a vehicle spawn, and actions on the player
+//! and their vehicle, by the title's own code (`larp_game::hooks::WorldNatives`).
 //!
-//! The menu only leaves a request ([`ask_weather`]); the title's update
-//! thread takes it at the start of its next in-game tick ([`tick`], from
-//! `apps/larp` `hooks.rs` `ingame_ticking`) and calls the natives there, the
-//! thread the title's scripts call them from. With nothing asked a tick
-//! costs one atomic load.
+//! The menu only queues a request ([`from_menu`]); the title's update
+//! thread takes the queue at the start of its next in-game tick ([`tick`],
+//! from `apps/larp` `hooks.rs` `ingame_ticking`) and calls the title there,
+//! the thread its scripts and cheats run on. With nothing asked a tick
+//! costs one atomic load. Nothing is kept up: what the game undoes (an
+//! invincible player who dies) is picked again.
 
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, OnceLock};
 
-use larp_game::hooks::{Function, WorldNatives};
+use larp_game::hooks::{Function, Native, WorldNatives};
+use larp_game::settings::{CLOCK_TIMES, WEATHERS, World};
 
 /// How long a weather change takes, in seconds (as the title's scripts ask).
 const TRANSITION_SECONDS: f32 = 5.0;
 
-/// No request.
-const NONE: u64 = 0;
-/// The title's own weather back.
-const DYNAMIC: u64 = 1;
-/// A weather type: this bit and the name's hash in the low 32 bits.
-const WEATHER: u64 = 1 << 32;
+/// One thing asked of the game.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Ask {
+    /// A weather type's hash, or `None` for the title's own weather back.
+    Weather(Option<u32>),
+    WeatherFrozen(bool),
+    ClockAt(i32, i32),
+    ClockShift(i32),
+    ClockPaused(bool),
+    /// A model's key.
+    Spawn(u64),
+    Repair,
+    Clean,
+    Upright,
+    Heal,
+    ClearWanted,
+    Invincible(bool),
+    NoRagdoll(bool),
+    InfiniteAmmo(bool),
+}
 
-static ASKED: AtomicU64 = AtomicU64::new(NONE);
+static QUEUE: Mutex<VecDeque<Ask>> = Mutex::new(VecDeque::new());
+/// The queue has something: the one thing a tick reads while it has not.
+static PENDING: AtomicBool = AtomicBool::new(false);
 
-/// The handlers' addresses, 0 where this build has none or its entry
-/// differs from the table's.
-static SET_WEATHER_TYPE: AtomicUsize = AtomicUsize::new(0);
-static CLEAR_OVERRIDE_WEATHER: AtomicUsize = AtomicUsize::new(0);
-static CLEAR_WEATHER_TYPE_PERSIST: AtomicUsize = AtomicUsize::new(0);
-static SET_WEATHER_TYPE_FROZEN: AtomicUsize = AtomicUsize::new(0);
+/// What was found in the image: each handler's address, 0 where this build
+/// has none or its code is not the table's.
+#[derive(Default)]
+struct Found {
+    set_weather_type: usize,
+    clear_override_weather: usize,
+    clear_weather_type_persist: usize,
+    set_weather_type_frozen: usize,
+    set_clock_time: usize,
+    get_clock_hours: usize,
+    get_clock_minutes: usize,
+    pause_clock: usize,
+    player_ped_id: usize,
+    get_players_last_vehicle: usize,
+    set_vehicle_fixed: usize,
+    set_vehicle_dirt_level: usize,
+    place_entity_on_ground_properly: usize,
+    set_entity_invincible: usize,
+    set_ped_can_ragdoll: usize,
+    set_ped_infinite_ammo_clip: usize,
+    clear_player_wanted_level: usize,
+    vehicle_spawn: usize,
+    health_cheat: usize,
+}
 
-/// The title's hash of a name (Jenkins one-at-a-time, lower case).
+static FOUND: OnceLock<Found> = OnceLock::new();
+
+/// The title's hash of a name (Jenkins one-at-a-time, lower case): weather
+/// types.
 pub const fn joaat(name: &str) -> u32 {
     let bytes = name.as_bytes();
     let mut h: u32 = 0;
@@ -46,125 +88,330 @@ pub const fn joaat(name: &str) -> u32 {
     h.wrapping_add(h << 15)
 }
 
-/// The handler of `f` in the image at `base`, if its first bytes are the
+/// A model's key: the low 64 bits (h1) of MurmurHash3_x64_128, seed 0, of
+/// its lower-case name.
+pub fn model_key(name: &str) -> u64 {
+    const C1: u64 = 0x87C3_7B91_1142_53D5;
+    const C2: u64 = 0x4CF5_AD43_2745_937F;
+    fn fmix(mut k: u64) -> u64 {
+        k ^= k >> 33;
+        k = k.wrapping_mul(0xFF51_AFD7_ED55_8CCD);
+        k ^= k >> 33;
+        k = k.wrapping_mul(0xC4CE_B9FE_1A85_EC53);
+        k ^ (k >> 33)
+    }
+    let data = name.to_ascii_lowercase().into_bytes();
+    let (mut h1, mut h2) = (0u64, 0u64);
+    let blocks = data.chunks_exact(16);
+    let tail = blocks.remainder();
+    for block in blocks {
+        let k1 = u64::from_le_bytes(block[..8].try_into().unwrap());
+        let k2 = u64::from_le_bytes(block[8..].try_into().unwrap());
+        h1 ^= k1.wrapping_mul(C1).rotate_left(31).wrapping_mul(C2);
+        h1 = h1.rotate_left(27).wrapping_add(h2).wrapping_mul(5).wrapping_add(0x52DC_E729);
+        h2 ^= k2.wrapping_mul(C2).rotate_left(33).wrapping_mul(C1);
+        h2 = h2.rotate_left(31).wrapping_add(h1).wrapping_mul(5).wrapping_add(0x3849_5AB5);
+    }
+    let mut k1 = 0u64;
+    let mut k2 = 0u64;
+    for (i, &b) in tail.iter().enumerate() {
+        if i < 8 {
+            k1 |= u64::from(b) << (8 * i);
+        } else {
+            k2 |= u64::from(b) << (8 * (i - 8));
+        }
+    }
+    if tail.len() > 8 {
+        h2 ^= k2.wrapping_mul(C2).rotate_left(33).wrapping_mul(C1);
+    }
+    if !tail.is_empty() {
+        h1 ^= k1.wrapping_mul(C1).rotate_left(31).wrapping_mul(C2);
+    }
+    let len = data.len() as u64;
+    h1 ^= len;
+    h2 ^= len;
+    h1 = h1.wrapping_add(h2);
+    h2 = h2.wrapping_add(h1);
+    h1 = fmix(h1);
+    h2 = fmix(h2);
+    h1.wrapping_add(h2)
+}
+
+/// The handler of `n` in the image at `base`, if its first bytes write the
+/// native's hash (`mov rcx, imm64`, its error path).
+///
+/// # Safety
+/// The image is mapped at `base` and `n` lies in it.
+unsafe fn native_at(base: usize, name: &str, n: &Native) -> usize {
+    let at = base + n.rva;
+    // SAFETY: by the contract, readable code of the image.
+    let code = unsafe { std::slice::from_raw_parts(at as *const u8, 0x100) };
+    let mut pattern = [0x48, 0xB9, 0, 0, 0, 0, 0, 0, 0, 0];
+    pattern[2..].copy_from_slice(&n.hash.to_le_bytes());
+    if code.windows(pattern.len()).any(|w| w == pattern) {
+        at
+    } else {
+        tracing::warn!("world: {name} at title+{:#x} is not the expected handler; what needs it does nothing", n.rva);
+        0
+    }
+}
+
+/// The function `f` in the image at `base`, if its first bytes are the
 /// table's.
 ///
 /// # Safety
-/// The image is mapped at `base` and `f` lies in it.
-unsafe fn found(base: usize, f: &Function) -> usize {
+/// As [`native_at`].
+unsafe fn function_at(base: usize, name: &str, f: &Function) -> usize {
     let at = base + f.rva;
     // SAFETY: by the contract, readable code of the image.
-    let bytes = unsafe { std::slice::from_raw_parts(at as *const u8, f.entry.len()) };
-    if bytes == f.entry { at } else { 0 }
+    let code = unsafe { std::slice::from_raw_parts(at as *const u8, f.entry.len()) };
+    if code == f.entry {
+        at
+    } else {
+        tracing::warn!("world: {name} at title+{:#x} is not the expected code; what needs it does nothing", f.rva);
+        0
+    }
 }
 
-/// Finds the natives in the image at `base` (`apps/larp` `hooks.rs`).
+/// Finds what the World page calls in the image at `base` (`apps/larp`
+/// `hooks.rs`).
 ///
 /// # Safety
 /// The table is for this exact image (its hash), mapped at `base`.
-pub unsafe fn install(base: usize, natives: &WorldNatives) {
-    let places = [
-        ("MISC::SET_WEATHER_TYPE", &natives.set_weather_type, &SET_WEATHER_TYPE),
-        ("MISC::CLEAR_OVERRIDE_WEATHER", &natives.clear_override_weather, &CLEAR_OVERRIDE_WEATHER),
-        ("MISC::CLEAR_WEATHER_TYPE_PERSIST", &natives.clear_weather_type_persist, &CLEAR_WEATHER_TYPE_PERSIST),
-        ("MISC::_SET_WEATHER_TYPE_FROZEN", &natives.set_weather_type_frozen, &SET_WEATHER_TYPE_FROZEN),
-    ];
-    for (name, f, slot) in places {
-        // SAFETY: the caller's image.
-        let at = unsafe { found(base, f) };
-        if at == 0 {
-            tracing::warn!("world: {name} at title+{:#x} is not the expected code; the weather option does nothing", f.rva);
-        }
-        slot.store(at, Ordering::Release);
+pub unsafe fn install(base: usize, w: &WorldNatives) {
+    macro_rules! found {
+        ($($native:ident),* ; $($function:ident),*) => {
+            // SAFETY: the caller's image.
+            Found {
+                $($native: unsafe { native_at(base, stringify!($native), &w.$native) },)*
+                $($function: unsafe { function_at(base, stringify!($function), &w.$function) },)*
+            }
+        };
     }
+    let found = found!(
+        set_weather_type, clear_override_weather, clear_weather_type_persist, set_weather_type_frozen,
+        set_clock_time, get_clock_hours, get_clock_minutes, pause_clock, player_ped_id,
+        get_players_last_vehicle, set_vehicle_fixed, set_vehicle_dirt_level, place_entity_on_ground_properly,
+        set_entity_invincible, set_ped_can_ragdoll, set_ped_infinite_ammo_clip, clear_player_wanted_level;
+        vehicle_spawn, health_cheat
+    );
+    let _ = FOUND.set(found);
 }
 
-/// Whether the weather can be set in this build.
+/// Whether this build has the World page's calls.
 pub fn available() -> bool {
-    SET_WEATHER_TYPE.load(Ordering::Acquire) != 0
+    FOUND.get().is_some_and(|f| f.set_weather_type != 0)
 }
 
-/// Asks for a weather type by name, or `None` for the title's own weather
-/// back; taken at the next in-game tick (the last request wins).
-pub fn ask_weather(name: Option<&str>) {
-    let request = match name {
-        Some(name) => WEATHER | u64::from(joaat(name)),
-        None => DYNAMIC,
-    };
-    ASKED.store(request, Ordering::Release);
-}
-
-/// A line for the menu: empty, or why the option does nothing.
+/// A line for the menu: empty, or why the page does nothing.
 pub fn status() -> String {
-    if available() {
-        String::new()
-    } else {
-        "not available in this game build".to_owned()
-    }
+    if available() { String::new() } else { "not available in this game build".to_owned() }
 }
 
-/// The context a native's handler takes.
+/// A choice of a World option (`None`: its default), from the menu:
+/// queued for the next in-game tick.
+pub fn from_menu(what: World, value: Option<f64>) {
+    let index = value.map(|v| v as usize);
+    let on = value == Some(1.0);
+    let ask = match what {
+        World::Weather => Ask::Weather(index.and_then(|i| WEATHERS.get(i)).map(|name| joaat(name))),
+        World::WeatherFrozen => Ask::WeatherFrozen(on),
+        World::Clock => match index {
+            Some(i) if i < CLOCK_TIMES.len() => Ask::ClockAt(CLOCK_TIMES[i].0, CLOCK_TIMES[i].1),
+            Some(i) if i == CLOCK_TIMES.len() => Ask::ClockShift(1),
+            Some(_) => Ask::ClockShift(-1),
+            None => return,
+        },
+        World::ClockPaused => Ask::ClockPaused(on),
+        World::Spawn => match index.and_then(|i| larp_game::vehicles::VEHICLES.get(i)) {
+            Some(v) => Ask::Spawn(model_key(v.model)),
+            None => return,
+        },
+        World::Vehicle => match index {
+            Some(0) => Ask::Repair,
+            Some(1) => Ask::Clean,
+            Some(2) => Ask::Upright,
+            _ => return,
+        },
+        World::Player => match index {
+            Some(0) => Ask::Heal,
+            Some(1) => Ask::ClearWanted,
+            _ => return,
+        },
+        World::Invincible => Ask::Invincible(on),
+        World::NoRagdoll => Ask::NoRagdoll(on),
+        World::InfiniteAmmo => Ask::InfiniteAmmo(on),
+    };
+    QUEUE.lock().unwrap_or_else(|e| e.into_inner()).push_back(ask);
+    PENDING.store(true, Ordering::Release);
+}
+
+/// A native's call context, as its handler reads it.
 #[repr(C)]
 struct Context {
     args: *mut u64,
     result: *mut u64,
     count: i32,
-    /// Room for what other handlers keep after the count; none of these
-    /// reads it.
-    rest: [u64; 12],
+    /// Room for what other handlers keep after the count.
+    rest: [u32; 23],
 }
 
-/// Calls the handler at `at` with `args`.
+/// Argument or result cells, 16-byte aligned (an entity's two cells are
+/// moved as one 16-byte value).
+#[repr(C, align(16))]
+struct Cells([u64; 8]);
+
+/// Calls the handler at `at` with `args`; its first four result cells.
+/// Nothing for a handler this build lacks (0).
 ///
 /// # Safety
-/// `at` is a native's handler that takes at most `args.len()` cells, on
-/// the title's update thread.
-unsafe fn call(at: usize, args: &mut [u64]) {
-    let mut result = [0u64; 4];
-    let mut context = Context {
-        args: args.as_mut_ptr(),
-        result: result.as_mut_ptr(),
-        count: args.len() as i32,
-        rest: [0; 12],
-    };
+/// `at` is a native's handler that takes `args`, on the title's update
+/// thread.
+unsafe fn call(at: usize, args: &[u64]) -> [u64; 4] {
+    if at == 0 {
+        return [0; 4];
+    }
+    let mut cells = Cells([0; 8]);
+    let n = args.len().min(8);
+    cells.0[..n].copy_from_slice(&args[..n]);
+    let mut result = Cells([0; 8]);
+    let mut context = Context { args: cells.0.as_mut_ptr(), result: result.0.as_mut_ptr(), count: n as i32, rest: [0; 23] };
     // SAFETY: by the contract, a handler of this type.
     let handler: extern "system" fn(*mut Context) = unsafe { std::mem::transmute(at) };
     handler(&mut context);
+    [result.0[0], result.0[1], result.0[2], result.0[3]]
 }
 
-/// At the start of an in-game tick, on the title's update thread: the
-/// request, if any.
+/// An entity's two cells, `None` for no entity.
+fn entity(r: [u64; 4]) -> Option<[u64; 2]> {
+    (r[0] != 0).then_some([r[0], r[1]])
+}
+
+/// At the start of an in-game tick, on the title's update thread: what was
+/// asked, if anything.
 pub fn tick() {
-    if ASKED.load(Ordering::Relaxed) == NONE {
+    if !PENDING.load(Ordering::Relaxed) {
         return;
     }
-    let request = ASKED.swap(NONE, Ordering::Acquire);
-    let set = SET_WEATHER_TYPE.load(Ordering::Acquire);
-    if set == 0 {
-        return;
+    let Some(found) = FOUND.get() else { return };
+    // Never waits for the menu's thread: a queue it holds now is taken next tick.
+    let Ok(mut queue) = QUEUE.try_lock() else { return };
+    let asks: Vec<Ask> = queue.drain(..).collect();
+    PENDING.store(false, Ordering::Release);
+    drop(queue);
+    for ask in asks {
+        // SAFETY: the handlers `install` found, on the update thread, with
+        // the arguments each takes (`larp_game::hooks::WorldNatives`).
+        match unsafe { run(found, ask) } {
+            Ok(what) => tracing::info!("world: {what}"),
+            Err(why) => tracing::info!("world: {ask:?} not done: {why}"),
+        }
     }
-    if request & WEATHER != 0 {
-        let hash = request & 0xFFFF_FFFF;
-        // hash, at once, persist, transition, seconds, two flags off (as
-        // the title's scripts pass them for a timed change).
-        let mut args = [hash, 0, 1, 1, u64::from(TRANSITION_SECONDS.to_bits()), 0, 0];
-        // SAFETY: the handler found by `install`, on the update thread.
-        unsafe { call(set, &mut args) };
-        tracing::info!("world: weather {hash:#010x} asked ({TRANSITION_SECONDS} s)");
-    } else if request == DYNAMIC {
-        for slot in [&CLEAR_OVERRIDE_WEATHER, &CLEAR_WEATHER_TYPE_PERSIST] {
-            let at = slot.load(Ordering::Acquire);
-            if at != 0 {
-                // SAFETY: as above; no arguments.
-                unsafe { call(at, &mut [0]) };
+}
+
+/// Does `ask`.
+///
+/// # Safety
+/// As [`call`], with the handlers of `f`.
+unsafe fn run(f: &Found, ask: Ask) -> Result<String, &'static str> {
+    const TRUE: u64 = 1;
+    // SAFETY: as this function's contract; both take no arguments.
+    let ped = || entity(unsafe { call(f.player_ped_id, &[]) }).ok_or("no player");
+    let vehicle = || entity(unsafe { call(f.get_players_last_vehicle, &[]) }).ok_or("no vehicle of the player's");
+    // SAFETY: as this function's contract, each call with its native's
+    // arguments.
+    unsafe {
+        Ok(match ask {
+            Ask::Weather(Some(hash)) => {
+                // hash, at once, persist, transition, seconds, two flags off
+                // (as the title's scripts pass them for a timed change).
+                call(f.set_weather_type, &[u64::from(hash), 0, 1, 1, u64::from(TRANSITION_SECONDS.to_bits()), 0, 0]);
+                format!("weather {hash:#010x} ({TRANSITION_SECONDS} s)")
             }
-        }
-        let frozen = SET_WEATHER_TYPE_FROZEN.load(Ordering::Acquire);
-        if frozen != 0 {
-            // SAFETY: as above; one bool, off.
-            unsafe { call(frozen, &mut [0]) };
-        }
-        tracing::info!("world: the game's own weather back");
+            Ask::Weather(None) => {
+                call(f.clear_override_weather, &[]);
+                call(f.clear_weather_type_persist, &[]);
+                call(f.set_weather_type_frozen, &[0]);
+                "the game's own weather back".to_owned()
+            }
+            Ask::WeatherFrozen(on) => {
+                call(f.set_weather_type_frozen, &[u64::from(on)]);
+                format!("weather frozen: {on}")
+            }
+            Ask::ClockAt(h, m) => {
+                call(f.set_clock_time, &[h as u64, m as u64, 0, TRUE]);
+                format!("clock {h:02}:{m:02}")
+            }
+            Ask::ClockShift(by) => {
+                if f.get_clock_hours == 0 || f.get_clock_minutes == 0 {
+                    return Err("the clock's natives are missing");
+                }
+                let h = call(f.get_clock_hours, &[])[0] as i32;
+                let m = call(f.get_clock_minutes, &[])[0] as i32;
+                let to = (h + by).rem_euclid(24);
+                call(f.set_clock_time, &[to as u64, m as u64, 0, TRUE]);
+                format!("clock {h:02}:{m:02} -> {to:02}:{m:02}")
+            }
+            Ask::ClockPaused(on) => {
+                call(f.pause_clock, &[u64::from(on)]);
+                format!("clock stopped: {on}")
+            }
+            Ask::Spawn(key) => {
+                if f.vehicle_spawn == 0 {
+                    return Err("the vehicle spawn is missing");
+                }
+                ped()?;
+                let spawn: extern "system" fn(u64) = std::mem::transmute(f.vehicle_spawn);
+                spawn(key);
+                format!("vehicle {key:#018x} asked of the game's spawn")
+            }
+            Ask::Repair => {
+                let v = vehicle()?;
+                call(f.set_vehicle_fixed, &v);
+                call(f.set_vehicle_dirt_level, &[v[0], v[1], 0]);
+                "vehicle repaired".to_owned()
+            }
+            Ask::Clean => {
+                let v = vehicle()?;
+                call(f.set_vehicle_dirt_level, &[v[0], v[1], 0]);
+                "vehicle cleaned".to_owned()
+            }
+            Ask::Upright => {
+                let v = vehicle()?;
+                call(f.place_entity_on_ground_properly, &[v[0], v[1], TRUE]);
+                "vehicle set upright".to_owned()
+            }
+            Ask::Heal => {
+                if f.health_cheat == 0 {
+                    return Err("the health cheat is missing");
+                }
+                ped()?;
+                let cheat: extern "system" fn() = std::mem::transmute(f.health_cheat);
+                cheat();
+                "health and armour".to_owned()
+            }
+            Ask::ClearWanted => {
+                let p = ped()?;
+                call(f.clear_player_wanted_level, &p);
+                "wanted level cleared".to_owned()
+            }
+            Ask::Invincible(on) => {
+                let p = ped()?;
+                call(f.set_entity_invincible, &[p[0], p[1], u64::from(on)]);
+                format!("invincible: {on}")
+            }
+            Ask::NoRagdoll(on) => {
+                let p = ped()?;
+                // The native's "can ragdoll": the opposite.
+                call(f.set_ped_can_ragdoll, &[p[0], p[1], u64::from(!on)]);
+                format!("never falls over: {on}")
+            }
+            Ask::InfiniteAmmo(on) => {
+                let p = ped()?;
+                call(f.set_ped_infinite_ammo_clip, &[p[0], p[1], u64::from(on)]);
+                format!("infinite ammo: {on}")
+            }
+        })
     }
 }
 
@@ -179,11 +426,23 @@ mod tests {
         assert_eq!(joaat("RAIN"), joaat("rain"));
     }
 
+    /// Keys the title's spawn takes, from VISE's list of verified ones.
     #[test]
-    fn a_request_keeps_its_hash() {
-        ask_weather(Some("snow"));
-        assert_eq!(ASKED.swap(NONE, Ordering::Relaxed), WEATHER | u64::from(joaat("snow")));
-        ask_weather(None);
-        assert_eq!(ASKED.swap(NONE, Ordering::Relaxed), DYNAMIC);
+    fn model_keys_are_the_titles() {
+        assert_eq!(model_key("banshee"), 0x4892_BE1F_9E76_DE37);
+        assert_eq!(model_key("cheetah2"), 0xA7F6_AF9F_0637_077C);
+        assert_eq!(model_key("sandking_4dr"), 0x5414_B212_485D_F7C9);
+        assert_eq!(model_key("trailergooseneck"), 0x524E_E43F_2896_3650);
+        assert_eq!(model_key("Rhino"), 0x833F_7939_ECB6_A4E3);
+    }
+
+    #[test]
+    fn a_menu_choice_is_queued_as_its_ask() {
+        from_menu(World::Clock, Some(4.0));
+        from_menu(World::Clock, None);
+        from_menu(World::NoRagdoll, Some(1.0));
+        from_menu(World::Weather, None);
+        let asks: Vec<Ask> = QUEUE.lock().unwrap().drain(..).collect();
+        assert_eq!(asks, [Ask::ClockShift(1), Ask::NoRagdoll(true), Ask::Weather(None)]);
     }
 }
