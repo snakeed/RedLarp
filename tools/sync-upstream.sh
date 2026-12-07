@@ -173,6 +173,7 @@ else
     absorbed_by_patch=$(git cherry "$AMD" "$target" | sed -n 's/^- //p'; git cherry "$MAIN" "$target" | sed -n 's/^- //p')
     stack=$(git rev-list --reverse --no-merges "$target" "^$AMD" "^$MAIN")
 fi
+upstream_bare=$(sed -E 's/ \(#[0-9]+\)$//' <<<"$upstream_subjects")
 # A commit and its revert, both in the stack, cancel out: neither is picked.
 pairs=" "
 for c in $stack; do
@@ -185,9 +186,13 @@ for c in $stack; do
 done
 for c in $stack; do
     s=$(git log -1 --format=%s "$c")
+    # A third-party PR picked for a test build is titled "PR #N: <title>";
+    # upstream merges it as "<title>" or "<title> (#N)".
+    bare=$(sed -E 's/^PR #[0-9]+: //; s/ \(#[0-9]+\)$//' <<<"$s")
     if [[ "$pairs" == *" $c "* ]]; then
         echo "  reverted in the stack, dropped: $s"
-    elif grep -Fxq -- "$s" <<<"$upstream_subjects" || grep -q "^$c" <<<"$absorbed_by_patch"; then
+    elif grep -Fxq -- "$s" <<<"$upstream_subjects" || grep -Fxq -- "$bare" <<<"$upstream_bare" ||
+        grep -q "^$c" <<<"$absorbed_by_patch"; then
         echo "  upstream has: $s"
         echo "$s" >>"$STATE/absorbed"
     else
