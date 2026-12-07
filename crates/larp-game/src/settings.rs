@@ -66,6 +66,11 @@ pub enum Target {
     /// `width_at`, the height at `height_at`. Its choices' values are
     /// [`size`]'s.
     OutputSize { width_at: usize, height_at: usize },
+    /// The game's weather, set by calling the title's script natives
+    /// (`larp_hle::world`): a choice is a weather type's name, the default
+    /// the title's own (dynamic) weather. An action for this run: never
+    /// written to the file nor applied at the start.
+    Weather,
 }
 
 impl Target {
@@ -89,6 +94,7 @@ impl Target {
             Target::NvapiCvv => Some("off"),
             Target::Language => Some("auto"),
             Target::FirstPerson => Some("off"),
+            Target::Weather => Some("dynamic"),
         }
     }
 
@@ -110,8 +116,15 @@ impl Target {
             | Target::TextureDetail
             | Target::NvapiCvv
             | Target::FirstPerson
+            | Target::Weather
             | Target::Language => false,
         }
+    }
+
+    /// Whether its value is kept in the settings file (and the export):
+    /// false for an action that only acts in this run.
+    pub const fn kept(self) -> bool {
+        !matches!(self, Target::Weather)
     }
 }
 
@@ -196,6 +209,13 @@ const SWITCH: &[Choice] = &[c("off", 0.0), c("on", 1.0)];
 /// The title's quality levels (its enum table 0x146D70D18 also has
 /// Custom 4 and Special 5, which are not offered).
 const QUALITY: &[Choice] = &[c("low", 0.0), c("medium", 1.0), c("high", 2.0), c("ultra", 3.0)];
+
+/// The weather types the `weather` option offers, by the names the title
+/// hashes (`larp_hle::world`); a choice's value is its index here.
+pub const WEATHERS: &[&str] = &[
+    "extrasunny", "clear", "clouds", "overcast", "drizzle", "rain", "thunderstorm", "hail", "hurricane", "wind", "fog",
+    "smog", "snow",
+];
 
 const fn field(at: usize, kind: Kind) -> Target {
     Target::Field { at, kind }
@@ -473,6 +493,30 @@ pub const SETTINGS: &[Setting] = &[
         choices: SWITCH,
         when: When::Now,
         env: Some("LARP_FIRST_PERSON"),
+    },
+    Setting {
+        key: "weather",
+        page: Page::Picture,
+        label: "Weather",
+        about: "Sets the game's weather (a 5 s transition); default gives the game its own weather back. For this session only: not saved. Game build 1.0.2.1 only.",
+        target: Target::Weather,
+        choices: &[
+            c("extrasunny", 0.0),
+            c("clear", 1.0),
+            c("clouds", 2.0),
+            c("overcast", 3.0),
+            c("drizzle", 4.0),
+            c("rain", 5.0),
+            c("thunderstorm", 6.0),
+            c("hail", 7.0),
+            c("hurricane", 8.0),
+            c("wind", 9.0),
+            c("fog", 10.0),
+            c("smog", 11.0),
+            c("snow", 12.0),
+        ],
+        when: When::Now,
+        env: None,
     },
     Setting {
         key: "scaling_mode",
