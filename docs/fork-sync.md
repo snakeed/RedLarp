@@ -1,8 +1,6 @@
 # Sincronizar o fork AMD com o LARP (procedimento padrão)
 
-Este fork (RedLarp) é o LARP do upstream com uma pilha pequena de mudanças
-nossas por cima. O objetivo é manter essa pilha o menor possível: tudo que é
-nosso vira pull request no upstream, e o que o upstream aceita sai da pilha.
+Este fork (RedLarp) é uma versão de **testes e desenvolvimento para AMD Radeon** em apoio ao `larpcity/larp` (upstream), com uma pilha pequena de mudanças nossas por cima. O objetivo é manter essa pilha o menor possível: **toda nova implementação validada aqui é enviada como pull request para o `larpcity/larp`**, e o que o upstream aceita sai da pilha.
 
 ## Remotes
 
@@ -178,11 +176,16 @@ rm -rf target/shader-replace && cargo build --release -p larp
 tools/package-test.sh "v1.1.11-amd+1.1.12-redlarp-test1" v1.1.11-amd
 ```
 
-O zip UPDATE (`bin\larp.exe` + `bin\shader-replace\`) fica em
+O zip UPDATE (`bin\larp.exe` + `bin\shader-replace\`) e um `RELEASE-NOTES-<nome>.md` (pronto para colar no GitHub/Codeberg) ficam em
 `..\larp-amd-builds\<nome>\`, fora do repositório, com um LEIA-ME que diz
 o commit, a base, as nossas mudanças, o rótulo de cache (FULL quando
 `crates/larp-shader`, `shader_cache.rs` ou `shaders/` mudaram desde a build
 anterior) e o SHA-256 do `larp.exe`.
+
+Opções extras de empacotamento e nomes:
+- **Nomenclatura:** `vX.Y.Z-amd-redlarp.N` para builds **Stable** (`PACKAGE_KIND=stable`), e `vX.Y.Z-amd-redlarp.N-rcM` para **Pre-release / RC** (`[Test]`).
+- **`PACKAGE_LAUNCHER=1`:** inclui `redlarp.cmd` e `bin\redlarp.ps1` (menu interativo de perfis `LARP_*`, escolha de `Series X` / `Series S`, `larp-znver5.exe` em Zen 5 e toggle do World Menu no `F10`).
+- **`PACKAGE_ZNVER5=<caminho>`:** inclui `bin\larp-znver5.exe` ao lado do `bin\larp.exe` portável.
 
 Build de teste com PRs de terceiros: branch `amd-<versão>-prs` a partir da
 `amd-<versão>`, um cherry-pick por commit do PR com o título

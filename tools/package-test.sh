@@ -101,17 +101,27 @@ launcher=
 if [ "${PACKAGE_LAUNCHER:-0}" = 1 ]; then
     cp tools/redlarp-launch/redlarp.cmd "$out/stage/"
     cp tools/redlarp-launch/redlarp.ps1 "$out/stage/bin/"
-    launcher="Iniciar: redlarp.cmd (escolhe um perfil a cada inicio; Enter repete o ultimo)
+    launcher="Iniciar: redlarp.cmd (escolhe perfil, Series X/S e World Menu no F10; Enter repete o ultimo)
 ou series-x.cmd / series-s.cmd como antes."
 fi
 if [ "${PACKAGE_KIND:-test}" = stable ]; then
     kind="versao estavel"
     base="larp v1.3.0 AMD ($(git describe --tags "$upstream" 2>/dev/null || git rev-parse --short "$upstream"), o zip AMD oficial)"
+    kind_note="Canal estavel do RedLarp (validado em hardware AMD antes do lancamento).
+O RedLarp e uma versao de testes e desenvolvimento para AMD Radeon em apoio ao larpcity/larp: toda nova implementacao validada aqui e enviada como PR ao upstream."
+    rn_badge="Stable"
+    rn_warn="Build **estavel** do RedLarp para AMD Radeon (validada em placa Radeon antes da publicacao). O RedLarp e uma trilha de testes e desenvolvimento para o **larpcity/larp**: todas as novas implementacoes validadas aqui sao enviadas como PRs ao upstream."
 else
     kind="build de TESTE"
+    kind_note="AVISO [Test / Pre-release]: build de testes para desenvolvimento do larpcity/larp em AMD Radeon. Ainda nao foi amplamente testada — toda nova implementacao validada aqui vira PR no upstream.
+Se houver crash ou problema visual no perfil [1] Recommended, teste o perfil [2] Safe (ou [4] GPU crash capture para DRED) no redlarp.cmd e envie logs com bin\\larp.exe zip-logs."
+    rn_badge="Pre-release [Test]"
+    rn_warn="> **Aviso (${rn_badge}):** Esta e uma build de **testes e desenvolvimento** para AMD Radeon em apoio ao **larpcity/larp** e **ainda nao foi amplamente testada**. Todas as novas implementacoes validadas aqui sao enviadas como PRs ao upstream. Se algo falhar no perfil \`[1] Recommended\`, tente \`[2] Safe\` (ou \`[4] GPU crash capture\` para DRED) no \`redlarp.cmd\` e reporte com \`bin\\larp.exe zip-logs\`."
 fi
 cat >"$out/stage/LEIA-ME-$name.txt" <<EOF
 RedLarp $name (UPDATE) - Windows, AMD Radeon - $kind
+
+$kind_note
 
 Commit: $(git rev-parse --short HEAD) (branch $(git branch --show-current), codeberg.org/snaked/RedLarp)
 Base: $base
@@ -135,5 +145,34 @@ EOF
 zip="larp-$name-windows-amd-UPDATE.zip"
 (cd "$out/stage" && powershell.exe -NoProfile -Command "Compress-Archive -Path * -DestinationPath '..\\$zip' -Force")
 rm -rf "$out/stage"
+zip_sha=$(sha256sum "$out/$zip" | cut -d' ' -f1)
+cat >"$out/RELEASE-NOTES-$name.md" <<EOF
+## RedLarp \`$name\` ($rn_badge — Windows AMD Radeon)
+
+$rn_warn
+
+- **Commit:** \`$(git rev-parse --short HEAD)\` (branch \`$(git branch --show-current)\`)
+- **Base:** $base
+- **Cache:** $cache
+
+### Mudancas RedLarp
+$stack
+${prs:+
+### PRs em teste (\`larpcity/larp\`)
+$prs
+}${notes:+
+### Notas desta build
+$notes
+}
+### Como instalar e iniciar
+1. Extraia o \`$zip\` por cima de uma pasta \`Larp\\\` oficial do **larp v1.3.0** (substitui \`bin\\larp.exe\` e \`bin\\shader-replace\\\`; \`options.ini\`, \`controls.ini\`, \`cache\\\`, \`data\\\` e \`game-dir.txt\` ficam intactos).
+2. ${launcher:-Inicie com \`series-x.cmd\` ou \`series-s.cmd\`.}
+
+### Checksums (SHA-256)
+- \`$zip\`: \`$zip_sha\`
+- \`bin\\larp.exe\`: \`$sha\`${extra:+
+- $extra}
+EOF
 echo "$out/$zip"
+echo "$out/RELEASE-NOTES-$name.md"
 sha256sum "$out/$zip"

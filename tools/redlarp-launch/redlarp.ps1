@@ -14,7 +14,7 @@
 .EXAMPLE
     redlarp.cmd
     redlarp.cmd -Profile 1 -SeriesS
-    redlarp.cmd -Profile 2 -DryRun
+    redlarp.cmd -Profile 2 -WorldMenu -DryRun
 #>
 [CmdletBinding()]
 param(
@@ -23,6 +23,7 @@ param(
     [int]$Pick = 0,
     [switch]$SeriesS,
     [switch]$SeriesX,
+    [switch]$WorldMenu,
     [switch]$Intro,
     [ValidateSet('', 'auto', 'portable', 'znver5')]
     [string]$Exe = '',
@@ -52,7 +53,7 @@ $profiles = [ordered]@{
 # --- What was chosen last time -----------------------------------------------
 $dataDir = Join-Path $here 'data'
 $lastFile = Join-Path $dataDir 'redlarp-last.txt'
-$last = @{ profile = '1'; console = 'x'; exe = 'auto' }
+$last = @{ profile = '1'; console = 'x'; exe = 'auto'; world = 'n' }
 if (Test-Path $lastFile) {
     foreach ($line in Get-Content $lastFile) {
         $k, $v = $line -split '=', 2
@@ -138,9 +139,20 @@ if ($Exe -eq 'znver5' -and -not $useZnver) {
 $larpExe = if ($useZnver) { $znverExe } else { $portableExe }
 if (-not (Test-Path $larpExe)) { throw "no $larpExe" }
 
+if ($WorldMenu) { $world = 'y' }
+elseif ($asked) { $world = $last['world'] }
+else {
+    do {
+        $ans = "$(Read-Host "World menu in F10 (weather, time, vehicle/player): Y = yes, N = no [$($last['world'].ToUpper())]")".Trim().ToLowerInvariant()
+        if (-not $ans) { $ans = $last['world'] }
+        if ($ans -notin 'y', 'n') { Write-Host "  Type Y or N." -ForegroundColor Yellow }
+    } until ($ans -in 'y', 'n')
+    $world = $ans
+}
+
 New-Item -ItemType Directory -Force $dataDir | Out-Null
 Set-Content -Path $lastFile -Encoding ASCII -Value @(
-    "profile=$Pick", "console=$console", "exe=$(if ($Exe -in 'portable', 'znver5') { $Exe } else { 'auto' })")
+    "profile=$Pick", "console=$console", "exe=$(if ($Exe -in 'portable', 'znver5') { $Exe } else { 'auto' })", "world=$world")
 
 # --- Environment (as bin\launch.ps1, plus the profile) -------------------------
 Get-ChildItem env:LARP_* | ForEach-Object { Remove-Item "env:$($_.Name)" }
@@ -152,6 +164,7 @@ $env:LARP_FSR_PATH = Join-Path $bin 'fsr'
 $env:LARP_DS_TRIGGERS = '1'
 $env:LARP_PROMPTS = 'auto'
 if ($opt['fsr_fg_version'] -ne 'default') { $env:LARP_FSR_FG_VERSION = $opt['fsr_fg_version'] }
+if ($world -eq 'y') { $env:LARP_WORLD_MENU = '1' }
 foreach ($k in $chosen.Env.Keys) { Set-Item "env:$k" $chosen.Env[$k] }
 
 $args_ = @('run', "`"$title`"", '--execute')
@@ -166,7 +179,7 @@ Write-Host ''
 Write-Host ("profile: [{0}] {1}" -f $Pick, $chosen.Name) -ForegroundColor Cyan
 Write-Host "game:    $title, as an Xbox Series $($console.ToUpper())"
 Write-Host "program: $larpExe"
-Write-Host "options: $($opt['frame_rate']) frames a second, stream budget $($opt['stream_budget']), FSR frame generation $($opt['fsr_fg_version'])"
+Write-Host "options: $($opt['frame_rate']) frames a second, stream budget $($opt['stream_budget']), FSR frame generation $($opt['fsr_fg_version']), world menu $(if ($world -eq 'y') { 'on' } else { 'off' })"
 Write-Host "log:     $log"
 $switches = @(Get-ChildItem env:LARP_* | Where-Object { $chosen.Env.ContainsKey($_.Name) } | Sort-Object Name)
 foreach ($s in $switches) { Write-Host ("  {0}={1}" -f $s.Name, $s.Value) -ForegroundColor DarkGray }
