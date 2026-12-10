@@ -78,7 +78,7 @@ const LAYOUT: &[(&str, &[(&str, &[&str])])] = &[
         "look.tab.display",
         &[
             ("look.section.output", &["*console", "+display_mode", "resolution", "frame_rate", "sync_interval"]),
-            ("look.section.image", &["gamma", "exposure"]),
+            ("look.section.image", &["gamma", "exposure", "depth_of_field"]),
             ("look.section.language", &["language"]),
             ("look.section.output", &["+stretch"]),
             ("look.section.menu", &["*style", "*see", "*text", "*export", "*import", "*restart"]),
@@ -1836,6 +1836,21 @@ mod tests {
         // The background is see-through.
         let (_, _, px) = paint(&sample(false), 1280, 720).unwrap();
         assert!(px.iter().any(|p| p[3] == 204));
+    }
+
+    #[test]
+    fn display_tab_includes_depth_of_field_toggle() {
+        let display = LAYOUT
+            .iter()
+            .find(|(tab, _)| *tab == "look.tab.display")
+            .expect("display tab");
+        assert!(
+            display
+                .1
+                .iter()
+                .any(|(section, items)| *section == "look.section.image" && items.contains(&"depth_of_field"))
+        );
+        assert!(larp_game::settings::SETTINGS.iter().any(|s| s.key == "depth_of_field"));
     }
 
     /// A picture of the look in `LARP_MENU_SHOT` (a .ppm file), to compare with Darner's.

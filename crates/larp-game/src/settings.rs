@@ -59,6 +59,8 @@ pub enum Target {
     /// The title's first-person view (`larp_hle::firstperson`): 0 off,
     /// 1 on.
     FirstPerson,
+    /// The title's depth of field (`larp_gpu::dof`): 0 off, 1 on.
+    DepthOfField,
     /// Display language for the layer's menu, overlay and advisor
     /// (`larp_core::i18n`): index into `LANGUAGE_TAGS`, or `None` for auto.
     Language,
@@ -137,6 +139,7 @@ impl Target {
             Target::NvapiCvv => Some("off"),
             Target::Language => Some("auto"),
             Target::FirstPerson => Some("off"),
+            Target::DepthOfField => Some("on"),
             Target::World(World::Weather) => Some("dynamic"),
             Target::World(
                 World::WeatherFrozen
@@ -173,6 +176,7 @@ impl Target {
             | Target::TextureDetail
             | Target::NvapiCvv
             | Target::FirstPerson
+            | Target::DepthOfField
             | Target::World(_)
             | Target::Language => false,
         }
@@ -575,6 +579,16 @@ pub const SETTINGS: &[Setting] = &[
         when: When::Now,
         env: Some("LARP_FIRST_PERSON"),
     },
+    Setting {
+        key: "depth_of_field",
+        page: Page::Picture,
+        label: "Depth of field",
+        about: "The title's depth of field blur. Off skips the in-place indirect composite blend (build 1.0.2.1).",
+        target: Target::DepthOfField,
+        choices: SWITCH,
+        when: When::Now,
+        env: None,
+    },
     world(
         "weather",
         "Weather",
@@ -853,5 +867,19 @@ mod renamed_tests {
             let tail = tail.trim_matches('_');
             assert_eq!(s.key, format!("texture_distance_{tail}"), "{}", s.label);
         }
+    }
+
+    #[test]
+    fn depth_of_field_is_a_live_menu_and_file_switch_with_no_variable() {
+        let s = SETTINGS.iter().find(|s| s.key == "depth_of_field").expect("depth_of_field option");
+        assert_eq!(s.target, super::Target::DepthOfField);
+        assert_eq!(s.env, None);
+        assert_eq!(s.when, super::When::Now);
+        assert_eq!(s.target.layer_default(), Some("on"));
+        assert!(!s.target.in_block());
+        assert_eq!(
+            s.choices.iter().map(|c| (c.text, c.value)).collect::<Vec<_>>(),
+            [("off", 0.0), ("on", 1.0)]
+        );
     }
 }
