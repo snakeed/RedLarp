@@ -5,7 +5,7 @@
 <p align="center">
   <a href="https://github.com/snakeed/RedLarp/releases"><img alt="Latest test build" src="https://img.shields.io/github/v/release/snakeed/RedLarp?include_prereleases&label=test%20build&color=E8233F"></a>
   <img alt="AMD Radeon" src="https://img.shields.io/badge/GPU-AMD%20Radeon%20RDNA-E8233F">
-  <a href="https://github.com/gamingwithhomie/larp"><img alt="Upstream: larp" src="https://img.shields.io/badge/upstream-larp-120F12"></a>
+  <a href="https://github.com/larpcity/larp"><img alt="Upstream: larpcity/larp" src="https://img.shields.io/badge/upstream-larpcity%2Flarp-120F12"></a>
   <a href="LICENSE"><img alt="License: GPL-3.0-or-later" src="https://img.shields.io/badge/license-GPL--3.0--or--later-A9A1A7"></a>
 </p>
 
@@ -19,19 +19,21 @@
 
 ---
 
-**RedLarp makes [larp](https://github.com/gamingwithhomie/larp) run better on
-AMD Radeon.** larp (a community fork of
-[VIctory](https://github.com/Marvisak/VIctory)) is the main project and stays
-that way: RedLarp is where its AMD problems are found, fixed, measured on real
-Radeon cards and turned into pull requests to larp. Each test build here is
-larp's own AMD branch plus the fixes that are still waiting for review, so
-Radeon owners get them sooner and larp gets them tested.
+**RedLarp is the AMD Radeon test and development fork for
+[larpcity/larp](https://github.com/larpcity/larp).** `larpcity/larp` (a
+community fork of [VIctory](https://github.com/Marvisak/VIctory)) is the main
+project and stays that way: RedLarp is where AMD fixes, optimizations, and new
+features are built, tested on real Radeon cards, and **submitted as Pull
+Requests to `larpcity/larp`**. Once a PR is merged upstream, it leaves
+RedLarp's stack.
 
 > [!NOTE]
 > **This repository contains no game files, code or assets.** It is not
 > affiliated with or endorsed by the game's developer or publisher, nor by the
-> larp project. Problems with a RedLarp build belong here, not in larp's
-> tracker, unless they also happen on larp's official build.
+> `larpcity/larp` project. Problems specific to a RedLarp test/RC build belong
+> here (with `bin\larp.exe zip-logs` and the `redlarp.cmd` profile used), not in
+> `larpcity/larp`'s tracker, unless they also reproduce on an official
+> `larpcity/larp` release.
 
 ## Why AMD needs its own track
 
@@ -80,40 +82,39 @@ Cards tested so far:
 
 ## Download and install
 
-Releases are test builds (`v<larp version>-amd-redlarp.<n>`): larp's
-`amd-test` branch plus every change listed under [Status](#status).
+Releases come in two channels on top of `larpcity/larp`'s AMD base:
+- **Stable (`v1.3.0-amd-redlarp.N`):** validated on Radeon hardware before
+  publishing.
+- **Pre-release / RC (`v1.3.0-amd-redlarp.N-rcM`):** `[Test]` builds with new
+  changes and upstream PRs for broader Radeon testing. Not yet widely tested.
 
-The release is an **update** with the same layout as larp's official UPDATE
-zip: only `Larp\bin\larp.exe` changes. Everything else (launch scripts, shader
-replacements, FSR/DLSS libraries) comes from larp's official AMD package. It
-needs larp **v1.1.6-amd** underneath it, from
-[larp's v1.1.6-amd release](https://github.com/gamingwithhomie/larp/releases/tag/v1.1.6-amd).
+The release is an **UPDATE** zip (`bin\larp.exe`, `bin\shader-replace\`, and
+the `redlarp.cmd` launcher; plus `bin\larp-znver5.exe` when packaged for Zen 5).
+It needs **`larp v1.3.0`** underneath it from
+[larpcity/larp releases](https://github.com/larpcity/larp/releases).
 
 **A. No larp yet (first install)**
-1. Extract `larp-v1.1.6-windows-amd-FULL.zip` anywhere (it makes a `Larp`
-   folder).
+1. Extract `larpcity/larp`'s **v1.3.0** Windows `FULL` zip anywhere (it makes a
+   `Larp\` folder).
 2. Run `Larp\configure.cmd` and point it at your game folder.
 3. Start `Larp\series-x.cmd` or `series-s.cmd` once and check that it runs,
-   then go to **C**.
+   then go to **B**.
 
-**B. larp older than v1.1.6-amd (v1.1.5-amd or earlier)**
-1. Extract `larp-v1.1.6-windows-amd-UPDATE.zip` over your existing `Larp`
-   folder (into the folder that holds `Larp\`), replacing files. It brings
-   the v1.1.6 shader replacements RedLarp needs; `options.ini`,
-   `controls.ini`, `cache\`, `data\` and `game-dir.txt` stay untouched.
-2. Start it once and check that it runs (the first launch recompiles
-   shaders), then go to **C**.
-
-**C. larp v1.1.6-amd installed**
-1. Keep a copy of `Larp\bin\larp.exe` (to go back).
-2. Extract the RedLarp zip into the folder that holds `Larp\`, replacing
-   `Larp\bin\larp.exe`. Nothing else changes.
-3. Start `series-x.cmd` / `series-s.cmd` as usual.
-
-To go back to larp's own build, put the copy of `larp.exe` back.
+**B. Updating an existing `Larp\` v1.3.0 folder**
+1. Keep a copy of `Larp\bin\larp.exe` if you want to roll back.
+2. Extract the RedLarp `UPDATE` zip into your `Larp\` folder (replacing
+   `bin\larp.exe`, `bin\shader-replace\`, and adding `redlarp.cmd` /
+   `bin\redlarp.ps1`; `options.ini`, `controls.ini`, `cache\`, `data\` and
+   `game-dir.txt` stay untouched).
+3. Start **`redlarp.cmd`** (recommended) to pick a `LARP_*` profile (`[1] Recommended`,
+   `[2] Safe`, `[4] GPU crash capture`, etc.), **Series X / Series S**, Zen 5
+   binary (if on Ryzen 9000 / Ryzen AI), and the **`F10` World Menu** toggle
+   (`LARP_WORLD_MENU=1`). Pressing Enter repeats your last choices.
+   `series-x.cmd` and `series-s.cmd` also continue to work as before.
 
 Every release names the exact commit it was built from (tag
-`v1.1.7-amd-redlarp.1` and so on); the source is that tag, in this repository.
+`v1.3.0-amd-redlarp.1`, `v1.3.0-amd-redlarp.2-rc1`, and so on); the source is
+that tag in this repository.
 
 
 ## Known issues
@@ -326,7 +327,7 @@ as described above.
 larp stays the main project. Changes flow one way, from here to larp:
 
 ```
-  larp (gamingwithhomie/larp)  ── main, amd-test, releases: the main project
+  larp (larpcity/larp)  ── main, amd-test, releases: the main project
         ▲  pull request, one change each (pr/*)
         │
   GitHub fork (snakeed/RedLarp)   ── pr/* branches, mirrors of main/amd-test, test releases
@@ -364,11 +365,13 @@ and the license. The code is on the other branches:
 
 | Branch | Contents |
 |---|---|
-| `main`, `amd-test` | Snapshots of larp's branches with the same names |
-| `amd-port-test` | The release branch: `amd-test` + every open change |
-| `pr/*` | One change per branch, based on larp's `main` or `amd-test` |
+| `main`, `amd-test` | Snapshots of `larpcity/larp`'s branches with the same names |
+| `amd-<version>` (e.g. `amd-1.3.0`) | Development/RC branch: upstream base + RedLarp stack + candidate PRs |
+| `amd-<version>-stable` | Stable release branch: validated subset for Radeon users |
+| `pr/*` | One change per branch, based on `larpcity/larp`'s `main` or `amd-test` |
 
-Tags: larp's release tags, and `v*-amd-redlarp.*` for RedLarp releases.
+Tags: upstream release tags, `v*-amd-redlarp.*` for Stable releases, and
+`v*-amd-redlarp.*-rc*` for `[Test]` pre-releases.
 
 ## References
 
@@ -388,7 +391,7 @@ All work here is clean-room. Every ported change names its source project,
 commit and author in its commit message.
 
 - [VIctory](https://github.com/Marvisak/VIctory) and
-  [larp](https://github.com/gamingwithhomie/larp): the base
+  [larp](https://github.com/larpcity/larp): the base
 - [jaxe](https://github.com/eikkapine/jaxe) by eikkapine: AMD work (Anti-Lag 2, compiler guard, adapter choice)
 - [ReVIctory](https://github.com/ReTerryDavis/ReVIctory) by staticman256: low window, sampler null view
 - [Darner](https://github.com/tyr0nsur/Darner) by Andreww2009: BCPack decoder
