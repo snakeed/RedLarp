@@ -93,9 +93,14 @@ cp "$exe" "$out/stage/bin/larp.exe"
 cp -r "$replace" "$out/stage/bin/shader-replace"
 sha=$(sha256sum "$exe" | cut -d' ' -f1)
 extra=
+znver_note=
 if [ -n "${PACKAGE_ZNVER5:-}" ]; then
     cp "$PACKAGE_ZNVER5" "$out/stage/bin/larp-znver5.exe"
     extra="SHA-256 bin\\larp-znver5.exe (so Ryzen 9000 / Zen 5): $(sha256sum "$PACKAGE_ZNVER5" | cut -d' ' -f1)"
+    znver_note="
+### Build comum (\`bin\\larp.exe\`) vs Zen 5 (\`bin\\larp-znver5.exe\`)
+- **\`bin\\larp.exe\` (comum / portavel):** compilada para x86-64 generico; roda em qualquer CPU Intel ou AMD.
+- **\`bin\\larp-znver5.exe\` (especial Zen 5):** compilada com \`target-cpu=znver5\` (perfil \`fast\` com LTO) exclusivamente para **AMD Ryzen 9000 e Ryzen AI 300**. Acelera o lado da **CPU** (carregamento, descompressao/streaming \`BCPack\`, traducao de shaders e preparacao de comandos) — nao aumenta FPS quando o gargalo e a GPU. Fecha imediatamente em CPUs nao-Zen 5, por isso o \`redlarp.cmd\` so a oferece quando detecta um Zen 5 e usa a \`larp.exe\` portavel nos demais."
 fi
 launcher=
 if [ "${PACKAGE_LAUNCHER:-0}" = 1 ]; then
@@ -167,7 +172,7 @@ $notes
 ### Como instalar e iniciar
 1. Extraia o \`$zip\` por cima de uma pasta \`Larp\\\` oficial do **larp v1.3.0** (substitui \`bin\\larp.exe\` e \`bin\\shader-replace\\\`; \`options.ini\`, \`controls.ini\`, \`cache\\\`, \`data\\\` e \`game-dir.txt\` ficam intactos).
 2. ${launcher:-Inicie com \`series-x.cmd\` ou \`series-s.cmd\`.}
-
+$znver_note
 ### Checksums (SHA-256)
 - \`$zip\`: \`$zip_sha\`
 - \`bin\\larp.exe\`: \`$sha\`${extra:+
