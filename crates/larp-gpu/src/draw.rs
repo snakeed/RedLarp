@@ -1119,6 +1119,17 @@ impl SharedTable {
         let mut entries = built.entries.clone();
         let mut owing = vec![0u64; built.words.len().div_ceil(64)];
         let mut owed = 0u32;
+        // A null word in the heap is a slot whose constant or view was not
+        // there at this build (`State::list_entry`): another list's build
+        // may find it, and nothing that `matches` reads moves when it
+        // comes. Such a table is not shared; only the null of a slot past
+        // the heap (`in_heap`), which stays null while `in_heap` does, is.
+        if built.entries.iter().any(|&e| {
+            let k = e & crate::tablefill::INDEX;
+            k < in_heap && built.words.get(k as usize).copied() == Some(title_null)
+        }) {
+            return None;
+        }
         for e in &mut entries {
             let k = (*e & crate::tablefill::INDEX) as usize;
             if built.words.get(k).copied() == Some(title_null) {
@@ -5967,15 +5978,16 @@ impl State {
                 Described::Persistent(i) => Some(i),
                 _ => None,
             };
-            let shared_hit = if let Some(i) = persistent_idx
-                && staged_here
-                && crate::perf_flags::opt_shared_tables()
-                && let Some(shared) = shared_tables()
-                    .read()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .get(&(heap_key, table, i))
-                    .filter(|s| s.matches(writes, now.moved, in_heap))
-                    .cloned()
+            // The cache's read lock is held only for the lookup: not across
+            // the look at the words, the put or the scratch it takes.
+            let shared = match persistent_idx {
+                Some(i) if staged_here && crate::perf_flags::opt_shared_tables() => {
+                    let cache = shared_tables().read().unwrap_or_else(|e| e.into_inner());
+                    cache.get(&(heap_key, table, i)).filter(|s| s.matches(writes, now.moved, in_heap)).cloned()
+                }
+                _ => None,
+            };
+            let shared_hit = if let Some(shared) = shared
                 && self.shared_words_stand(&shared, host.title_null(), title, handle)
             {
                 shared.apply_to(built, writes, self.part, list.id(), self.live.serial(), heap_key, now);
@@ -6147,6 +6159,7 @@ impl State {
                 tablefill::add(N::Entries, built.entries.len() as u64);
                 tablefill::add(N::Bytes, built.bytes.len() as u64);
                 if let Some(i) = persistent_idx
+                    && staged_here
                     && crate::perf_flags::opt_shared_tables()
                     && tablefill::writes(i) == writes
                     && crate::descriptor::stage::moved() == now.moved
@@ -6359,7 +6372,7 @@ impl State {
             }
             let found = title(k)
                 .and_then(|_| crate::descriptor::staged_record(handle(k)))
-                .and_then(|r| stage::find(&r, &self.live));
+                .and_then(|r| stage::find_named(&r, &self.live));
             if found.is_none_or(|taken| taken.index() != word) {
                 return false;
             }
@@ -8727,9 +8740,20 @@ mod shared_table_tests {
     }
 
     #[test]
+    fn shared_table_refuses_a_null_word_in_the_heap() {
+        // Slot 1 is in the heap (3 entries) and null: its constant or view
+        // was not there at this build, and may be at another list's.
+        assert!(SharedTable::from_built(&sample_built(), 1, 2, 3, TITLE_NULL).is_none());
+        assert!(SharedTable::from_built(&sample_built(), 1, 2, 2, TITLE_NULL).is_none());
+        // Past the heap, the null stays while `in_heap` does.
+        assert!(SharedTable::from_built(&sample_built(), 1, 2, 1, TITLE_NULL).is_some());
+    }
+
+    #[test]
     fn shared_table_marks_non_null_entries_owed_and_validates_generations() {
         let built = sample_built();
-        let shared = SharedTable::from_built(&built, 10, 20, 30, TITLE_NULL)
+        // In the heap: slot 0 only; the null of slot 1 is past it.
+        let shared = SharedTable::from_built(&built, 10, 20, 1, TITLE_NULL)
             .expect("pure staged/null built table should be shareable");
 
         assert_eq!(shared.owed, 2);
@@ -8740,10 +8764,10 @@ mod shared_table_tests {
         assert_eq!(Lasts::of(shared.entries[1]), Lasts::List);
         assert!(shared.entries[2] & OWED != 0);
 
-        assert!(shared.matches(10, 20, 30));
-        assert!(!shared.matches(11, 20, 30));
-        assert!(!shared.matches(10, 21, 30));
-        assert!(!shared.matches(10, 20, 31));
+        assert!(shared.matches(10, 20, 1));
+        assert!(!shared.matches(11, 20, 1));
+        assert!(!shared.matches(10, 21, 1));
+        assert!(!shared.matches(10, 20, 2));
 
         let mut target = Built::default();
         let now = Counts { moved: 20, buffers: 1, textures: 2, objects: 3 };

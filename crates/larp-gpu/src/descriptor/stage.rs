@@ -1447,6 +1447,21 @@ pub(crate) fn find(r: &Record, live: &Live) -> Option<Taken> {
     find_decoded(r, &decoded, live)
 }
 
+/// [`find`] for a list that names the view it finds without taking it (a
+/// shared persistent table's word, `crate::draw`): the use is noted as a
+/// take's is ([`take_kept`]), so [`sweep`] does not let a view go as idle
+/// while lists keep naming it, and a let-go does not move every table
+/// ([`moved_now`]). Views of [`PLACED_TABLE`] are noted by the find itself.
+pub(crate) fn find_named(r: &Record, live: &Live) -> Option<Taken> {
+    let found = find(r, live)?;
+    if r.generation >> KIND_SHIFT == 0
+        && let Some(e) = entry_made(r.i)
+    {
+        touch(&e.used, now());
+    }
+    Some(found)
+}
+
 /// [`find`] reusing an already-decoded [`DecodedCarried`].
 pub(crate) fn find_decoded(r: &Record, decoded: &DecodedCarried, live: &Live) -> Option<Taken> {
     debug_assert!(live.serial() != 0, "a staged view found for a list not live");
