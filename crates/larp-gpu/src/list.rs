@@ -116,10 +116,17 @@ struct List {
     /// calls record into (decision 0007), and the draw state the title set.
     /// Command lists are recorded by one thread at a time (same invariant as
     /// `earlier`, `gate`, `cut`, `detach`, and `reset`), so these avoid
-    /// per-call OS mutex overhead.
+    /// per-call OS mutex overhead. `state` is in an `UnsafeCell`: it is
+    /// written through a shared `List` (the recording thread's calls, and
+    /// [`tables_done`] after a submission, under `tables`).
     uploads: Vec<Vec<u8>>,
     host: Option<crate::host::HostList>,
-    state: crate::draw::State,
+    state: std::cell::UnsafeCell<crate::draw::State>,
+    /// Held while a submission gives the list's descriptor tables back
+    /// ([`tables_done`]): D3D12 lets a closed list be submitted on two
+    /// queues at once, and with `LARP_GPU_TIMING` (not [`crate::host::late`])
+    /// that runs on each submitting thread. Uncontended otherwise.
+    tables: std::sync::Mutex<()>,
     /// The parts of the recording before `host`, in order, each closed: the
     /// list is cut at its waits for memory values ([`cut`]).
     earlier: Vec<Part>,
@@ -182,7 +189,7 @@ pub(crate) fn with_state(this: This, f: impl FnOnce(&crate::host::HostList, &mut
     #[cfg(feature = "diagnostics")]
     let started = std::time::Instant::now();
     // SAFETY: disjoint from `host`; single-threaded per list while recording.
-    let state = unsafe { &mut *std::ptr::addr_of_mut!((*ptr).state) };
+    let state = unsafe { &mut *(*ptr).state.get() };
     f(list, state);
     #[cfg(feature = "diagnostics")]
     crate::copystat::recorded(started);
@@ -196,12 +203,14 @@ pub(crate) fn tables_done(lists: &[This]) {
         if this.is_null() {
             continue;
         }
-        let ptr = this.cast_mut().cast::<List>();
-        // SAFETY: the title passes our lists, closed during submission.
-        let list = unsafe { &*ptr };
+        // SAFETY: the title passes our lists, closed during submission:
+        // nothing records into them, and `state` is only written here under
+        // `tables`, whichever queues submit the list at once.
+        let list = unsafe { &*this.cast::<List>() };
         if !waits_in(list) {
-            // SAFETY: disjoint field, closed list during submission.
-            unsafe { (*std::ptr::addr_of_mut!((*ptr).state)).tables_done() };
+            let _one = list.tables.lock().unwrap_or_else(|e| e.into_inner());
+            // SAFETY: as above; `tables` is held.
+            unsafe { (*list.state.get()).tables_done() };
         }
     }
 }
@@ -265,7 +274,7 @@ pub(crate) fn with_recording<R>(
     // SAFETY: one of our lists, by its table; single-threaded while recording.
     let host = unsafe { (*ptr).host.as_ref() }?;
     // SAFETY: disjoint field from `host`.
-    let state = unsafe { &mut *std::ptr::addr_of_mut!((*ptr).state) };
+    let state = unsafe { &mut *(*ptr).state.get() };
     Some(f(host, state))
 }
 
@@ -538,7 +547,7 @@ fn cut_with(
     }
     // What the title set so far, on the new host list.
     if let Some(host) = list.host.as_ref() {
-        list.state.replay(host);
+        list.state.get_mut().replay(host);
         crate::query::take_over(host, open);
         replay_open_pix_if(list, host, forward_pix);
     }
@@ -672,7 +681,7 @@ fn end_at_write_with(
     }
     // What the title set so far, on the new host list.
     if let Some(host) = list.host.as_ref() {
-        list.state.replay(host);
+        list.state.get_mut().replay(host);
         crate::query::take_over(host, open);
         replay_open_pix_if(list, host, forward_pix);
     }
@@ -749,7 +758,7 @@ pub(crate) fn detach_parts(lists: &[This]) -> Parts {
         let gate = std::mem::take(&mut list.gate);
         let uploads = std::mem::take(&mut list.uploads);
         let spare = spare_state();
-        let state = std::mem::replace(&mut list.state, spare);
+        let state = std::mem::replace(list.state.get_mut(), spare);
         let single = gate.is_empty() && earlier.iter().all(|part| part.waits.is_empty());
         let mut pieces: Vec<(Vec<ValueWait>, Detached)> = earlier
             .into_iter()
@@ -843,7 +852,7 @@ pub(crate) fn detach(lists: &[This]) -> (Vec<Detached>, Vec<usize>) {
         let earlier = std::mem::take(&mut list.earlier);
         let uploads = std::mem::take(&mut list.uploads);
         let spare = spare_state();
-        let state = std::mem::replace(&mut list.state, spare);
+        let state = std::mem::replace(list.state.get_mut(), spare);
         let mut places = Vec::with_capacity(earlier.len() + 1);
         for part in earlier {
             places.push(taken.len());
@@ -955,11 +964,12 @@ fn new_list(
                 None
             }
         }),
-        state: {
+        state: std::cell::UnsafeCell::new({
             let mut state = crate::draw::State::default();
             state.set_pipeline(pipeline);
             state
-        },
+        }),
+        tables: std::sync::Mutex::new(()),
         earlier: Vec::new(),
         gate: Vec::new(),
         taken: std::sync::atomic::AtomicBool::new(false),
@@ -1027,7 +1037,7 @@ extern "system" fn reset(this: This, allocator: This, pipeline: This) -> HRESULT
         crate::descriptor::host::clear_list_memo(std::ptr::from_ref(host) as usize);
         host.reset();
         crate::cardzones::own(host, crate::cardzones::START);
-        list.state.reset(pipeline);
+        list.state.get_mut().reset(pipeline);
     }
     S_OK
 }
@@ -2191,7 +2201,7 @@ extern "system" fn allocate_upload(this: This, size: u32, alignment: u32) -> *mu
     // Moving the vector keeps its heap block where it is.
     list.uploads.push(block);
     if list.host.is_some() {
-        list.state.upload_block(at as u64, size);
+        list.state.get_mut().upload_block(at as u64, size);
     }
     at
 }
@@ -3131,6 +3141,7 @@ mod pix_table_tests {
             uploads: Default::default(),
             host: Some(host),
             state: Default::default(),
+            tables: std::sync::Mutex::new(()),
             earlier: Vec::new(),
             gate: Vec::new(),
             taken: std::sync::atomic::AtomicBool::new(false),
@@ -3138,6 +3149,23 @@ mod pix_table_tests {
             syncs: std::sync::atomic::AtomicU32::new(0),
             open_events: std::sync::Mutex::new(OpenEvents::default()),
         })
+    }
+
+    #[test]
+    fn a_closed_list_submitted_on_two_threads_gives_its_tables_back_one_at_a_time() {
+        let (host, _ops) = mock_host_list();
+        let list = test_list(host);
+        let this = std::ptr::from_ref(&*list) as usize;
+        std::thread::scope(|scope| {
+            for _ in 0..4 {
+                scope.spawn(move || {
+                    for _ in 0..500 {
+                        tables_done(&[this as This]);
+                    }
+                });
+            }
+        });
+        assert!(list.tables.try_lock().is_ok());
     }
 
     fn marker(kind: EventKind, name: &str) -> DecodedMarker {
