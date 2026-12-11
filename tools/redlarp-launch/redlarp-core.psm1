@@ -151,6 +151,10 @@ function Get-ItemName($item) { if ($script:R.Lang -eq 'en' -and $item.NameEn) { 
 function Get-ItemAbout($item) { if ($script:R.Lang -eq 'en' -and $item.AboutEn) { $item.AboutEn } else { $item.About } }
 function Get-RiskText([string]$risk) { T "risk.$risk" }
 function Get-GroupText([string]$group) { T "group.$group" }
+# Áreas na ordem em que aparecem agrupadas.
+$script:AreaOrder = @('cpu', 'gpu', 'mem', 'shader', 'tex', 'visual', 'audio', 'fix', 'diag')
+function Get-AreaOrder { $script:AreaOrder }
+function Get-AreaText([string]$area) { T "area.$area" }
 function Get-StateText([string]$state) { T "state.$state" }
 
 # ------------------------------------------------------------------------------------------ jogo e opções
@@ -225,7 +229,7 @@ function Get-LarpExePath([string]$Choice) {
 # ------------------------------------------------------------------------------------------ última escolha
 function Read-RedlarpLast {
     $file = Join-Path $script:R.DataDir 'redlarp-last.txt'
-    $last = @{ profile = '1'; console = 'x'; exe = 'auto'; world = 'n'; intro = 'n'; ab = ''; combo = ''; lang = 'auto'; advanced = 'n'; series = '' }
+    $last = @{ profile = '1'; console = 'x'; exe = 'auto'; world = 'n'; intro = 'n'; ab = ''; combo = ''; lang = 'auto'; advanced = 'n'; series = ''; groupby = 'state'; area = '' }
     if (Test-Path $file) {
         foreach ($line in Get-Content $file -Encoding UTF8) {
             $k, $v = $line -split '=', 2

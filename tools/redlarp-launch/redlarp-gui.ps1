@@ -33,6 +33,10 @@ public class RlFlagRow {
     public string Id { get; set; }
     public string GroupLabel { get; set; }
     public string GroupKey { get; set; }
+    public string AreaKey { get; set; }
+    public string AreaLabel { get; set; }
+    public string Other { get; set; }
+    public int Sort { get; set; }
     public string Risk { get; set; }
     public string RiskKey { get; set; }
     public string State { get; set; }
@@ -240,6 +244,10 @@ $xaml = @'
             <Button x:Name="BtnNext" Tag="t:btn.next"/>
             <Button x:Name="BtnStable" Tag="t:btn.stable"/>
             <CheckBox x:Name="ShowAdvanced" Tag="t:chk.advanced" Margin="10,0,14,0"/>
+            <Label Tag="t:flags.groupby" VerticalAlignment="Center"/>
+            <ComboBox x:Name="GroupByBox" Width="120" Margin="0,0,14,0" VerticalAlignment="Center"/>
+            <Label Tag="t:flags.area" VerticalAlignment="Center"/>
+            <ComboBox x:Name="AreaBox" Width="190" VerticalAlignment="Center"/>
           </WrapPanel>
           <Border x:Name="WarnBar" DockPanel.Dock="Top" Background="#3A2A10" CornerRadius="6" Padding="10,6" Margin="0,0,0,8" Visibility="Collapsed">
             <TextBlock x:Name="WarnText" TextWrapping="Wrap" Foreground="#FFD27A"/>
@@ -271,6 +279,7 @@ $xaml = @'
                   </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
                 <DataGridTextColumn Binding="{Binding Id}" Width="170"/>
+                <DataGridTextColumn Binding="{Binding Other}" Width="96"/>
                 <DataGridTextColumn Binding="{Binding Risk}" Width="62"/>
                 <DataGridTextColumn Binding="{Binding State}" Width="88"/>
                 <DataGridTextColumn Binding="{Binding Auto}" Width="56"/>
@@ -406,7 +415,7 @@ $W = New-Xaml $xaml
 $ui = @{}
 foreach ($n in 'LangBox', 'ModeBtn', 'MarkBox', 'SimplePanel', 'SimpleList', 'SimpleSummary', 'SimpleReport', 'SimpleLogs', 'Tabs', 'TabProfiles', 'TabCombo', 'TabAB', 'TabHistory',
     'ProfileList', 'ComboCardList', 'ComboBox', 'BtnComboNew', 'BtnComboSaveAs', 'BtnComboRename', 'BtnComboDelete', 'BtnComboImport', 'BtnComboExport',
-    'BtnNext', 'BtnStable', 'ShowAdvanced', 'WarnBar', 'WarnText', 'FlagGrid', 'DetTitle', 'DetMeta', 'DetLong', 'DetLinks', 'BtnDoc', 'BtnAbFlag',
+    'BtnNext', 'BtnStable', 'ShowAdvanced', 'GroupByBox', 'AreaBox', 'WarnBar', 'WarnText', 'FlagGrid', 'DetTitle', 'DetMeta', 'DetLong', 'DetLinks', 'BtnDoc', 'BtnAbFlag',
     'BtnApprove', 'BtnReject', 'BtnPending', 'AbModeFlag', 'AbFlagBox', 'AbModeSeries', 'AbSeriesBox', 'AbBaseBuild', 'AbEnvAb', 'AbModeCombos', 'AbComboA', 'AbComboB',
     'AbRounds', 'BtnAbBuild', 'BtnAbNext', 'BtnAbApprove', 'BtnAbReject', 'AbQueue', 'AbResults', 'HistFilter', 'BtnHistReload', 'BtnHistLogs', 'BtnHistPlayLog',
     'BtnHistZip', 'HistGrid', 'MachineText', 'ConsoleX', 'ConsoleS', 'ExePanel', 'ExeBox', 'ExeHint', 'AbModeExes', 'AbExeA', 'AbExeB', 'WorldChk', 'IntroChk', 'WorldHint', 'EnvPanel', 'BtnCopyEnv', 'EnvText', 'StatusText', 'PlayBtn') {
@@ -509,8 +518,14 @@ function Set-Texts($root) {
         }
     }
     $cols = $ui.FlagGrid.Columns
-    $cols[1].Header = 'flag'; $cols[2].Header = T 'col.risk'; $cols[3].Header = T 'col.status'
-    $cols[4].Header = T 'col.auto'; $cols[5].Header = T 'col.cache'; $cols[6].Header = T 'col.what'
+    $cols[1].Header = 'flag'; $cols[2].Header = $(if ($S.Last.groupby -eq 'area') { T 'col.group' } else { T 'col.area' }); $cols[3].Header = T 'col.risk'; $cols[4].Header = T 'col.status'
+    $cols[5].Header = T 'col.auto'; $cols[6].Header = T 'col.cache'; $cols[7].Header = T 'col.what'
+    $S.Loading2 = $true
+    $ui.GroupByBox.ItemsSource = @((T 'flags.groupby.state'), (T 'flags.groupby.area'))
+    $ui.GroupByBox.SelectedIndex = $(if ($S.Last.groupby -eq 'area') { 1 } else { 0 })
+    $ui.AreaBox.ItemsSource = @(T 'flags.area.all') + @(Get-AreaOrder | ForEach-Object { Get-AreaText $_ })
+    $ui.AreaBox.SelectedIndex = [math]::Max(0, [array]::IndexOf(@('') + @(Get-AreaOrder), [string]$S.Last.area))
+    $S.Loading2 = $false
     $ui.ModeBtn.Content = if ($R.Mode -eq 'simple') { T 'btn.mode.full' } else { T 'btn.mode.simple' }
     $W.Title = 'RedLarp - ' + (T 'title')
     $m = Get-MachineInfo
@@ -574,7 +589,12 @@ function Update-FlagRows {
     $S.Set = Read-Combo $S.Last.combo
     $auto = Get-AutoIds @($S.Set)
     $rows = [System.Collections.ObjectModel.ObservableCollection[RlFlagRow]]::new()
+    $byArea = $S.Last.groupby -eq 'area'
+    $areas = @(Get-AreaOrder)
+    $groups = @('base', 'nova', 'cpu', 'opt-in', 'diag', 'proibida')
+    $n = 0
     foreach ($f in $R.Flags) {
+        $n++
         $state = $S.Status[$f.Id].State
         $here = Test-FlagSupported $f
         if (-not $here) { $state = 'ausente' }
@@ -583,15 +603,20 @@ function Update-FlagRows {
             Id = $f.Id; GroupKey = $f.Group; GroupLabel = (Get-GroupText $f.Group); Risk = (Get-RiskText $f.Risk); RiskKey = $f.Risk
             State = $(if ($f.Group -eq 'proibida') { T 'state.proibida' } else { Get-StateText $state }); StateKey = $state
             Short = (Get-FlagText $f 'Short'); Recompile = $(if ($f.Cache) { T 'col.recompiles' } else { '' }); Advanced = [bool]$f.Advanced
+            AreaKey = $f.Area; AreaLabel = (Get-AreaText $f.Area)
+            Other = $(if ($byArea) { T "group.short.$($f.Group)" } else { Get-AreaText $f.Area })
+            Sort = $(if ($byArea) { [array]::IndexOf($areas, $f.Area) * 1000 + [array]::IndexOf($groups, $f.Group) * 100 + $n } else { $n })
         }
         $rows.Add($row)
     }
     $sel = if ($ui.FlagGrid.SelectedItem) { $ui.FlagGrid.SelectedItem.Id } else { $null }
     $S.Rows = $rows
     $view = [Windows.Data.CollectionViewSource]::GetDefaultView($rows)
-    $view.GroupDescriptions.Add([Windows.Data.PropertyGroupDescription]::new('GroupLabel'))
+    $view.SortDescriptions.Add([ComponentModel.SortDescription]::new('Sort', 'Ascending'))
+    $view.GroupDescriptions.Add([Windows.Data.PropertyGroupDescription]::new($(if ($byArea) { 'AreaLabel' } else { 'GroupLabel' })))
     $showAdv = [bool]$ui.ShowAdvanced.IsChecked
-    $view.Filter = [Predicate[object]] { param($x) $showAdv -or -not $x.Advanced -or $x.On }.GetNewClosure()
+    $onlyArea = [string]$S.Last.area
+    $view.Filter = [Predicate[object]] { param($x) ($showAdv -or -not $x.Advanced -or $x.On) -and (-not $onlyArea -or $x.AreaKey -eq $onlyArea) }.GetNewClosure()
     $S.View = $view
     $ui.FlagGrid.ItemsSource = $view
     if ($sel) { $ui.FlagGrid.SelectedItem = @($rows | Where-Object { $_.Id -eq $sel })[0] }
@@ -617,7 +642,7 @@ function Update-Detail {
     $ui.DetTitle.Text = $f.Id
     $onTxt = if ($f.On) { $f.On } else { T 'det.default' }
     $offTxt = if ($f.Off) { $f.Off } else { T 'det.default' }
-    $ui.DetMeta.Text = "$($f.Var): $(T 'det.on') = $onTxt, $(T 'det.off') = $offTxt`n$(Get-GroupText $f.Group) · $(T 'col.risk') $(Get-RiskText $f.Risk)$(if ($f.Cache) { ' · ' + (T 'col.recompiles') }) · $(Get-StateText $st.State)$(if ($st.Note) { ': ' + $st.Note })"
+    $ui.DetMeta.Text = "$($f.Var): $(T 'det.on') = $onTxt, $(T 'det.off') = $offTxt`n$(Get-AreaText $f.Area) · $(Get-GroupText $f.Group) · $(T 'col.risk') $(Get-RiskText $f.Risk)$(if ($f.Cache) { ' · ' + (T 'col.recompiles') }) · $(Get-StateText $st.State)$(if ($st.Note) { ': ' + $st.Note })"
     $ui.DetLong.Text = Get-FlagText $f 'Long'
     $links = @()
     if ($f.Requires.Count) { $links += T 'flag.requires' ($f.Requires -join ', ') }
@@ -956,6 +981,17 @@ $ui.ComboBox.Add_SelectionChanged({
         $S.Last.combo = [string]$ui.ComboBox.SelectedItem; Save-Last
         Update-FlagRows
     })
+$ui.GroupByBox.Add_SelectionChanged({
+        if ($S.Loading -or $S.Loading2 -or $ui.GroupByBox.SelectedIndex -lt 0) { return }
+        $S.Last.groupby = $(if ($ui.GroupByBox.SelectedIndex -eq 1) { 'area' } else { 'state' }); Save-Last
+        $ui.FlagGrid.Columns[2].Header = $(if ($S.Last.groupby -eq 'area') { T 'col.group' } else { T 'col.area' })
+        Update-FlagRows
+    })
+$ui.AreaBox.Add_SelectionChanged({
+        if ($S.Loading -or $S.Loading2 -or $ui.AreaBox.SelectedIndex -lt 0) { return }
+        $S.Last.area = $(if ($ui.AreaBox.SelectedIndex -gt 0) { @(Get-AreaOrder)[$ui.AreaBox.SelectedIndex - 1] } else { '' }); Save-Last
+        Update-FlagRows
+    })
 $ui.ShowAdvanced.Add_Click({ $S.Last.advanced = $(if ($ui.ShowAdvanced.IsChecked) { 'y' } else { 'n' }); Save-Last; Update-FlagRows })
 $ui.FlagGrid.Add_SelectionChanged({ Update-Detail })
 
@@ -1114,6 +1150,9 @@ if ($SmokeTest) {
         $ui.Tabs.SelectedItem = $ui.TabCombo
         Invoke-PlaySelected
         Save-Combo 'smoke-a' ([System.Collections.Generic.List[string]]::new([string[]]$R.StableIds)); $S.Last.combo = 'smoke-a'; Update-ProfileLists; Update-FlagRows
+        $ui.GroupByBox.SelectedIndex = 1; $ui.AreaBox.SelectedIndex = 1
+        if (@($S.View).Count -lt 5 -or @($S.View | Where-Object { $_.AreaKey -ne 'cpu' }).Count) { throw 'area filter' }
+        $ui.AreaBox.SelectedIndex = 0; $ui.GroupByBox.SelectedIndex = 0
         Switch-Flag 'record-highest' $true
         $set = Read-Combo 'smoke-a'
         if (-not ($set -contains 'join-wake')) { throw 'record-highest did not turn join-wake on' }

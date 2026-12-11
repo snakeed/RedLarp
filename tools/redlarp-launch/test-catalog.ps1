@@ -39,6 +39,8 @@ try {
     foreach ($f in $R.Flags) {
         foreach ($k in 'Id', 'Var', 'Group', 'Risk', 'Short', 'Long', 'ShortEn', 'LongEn') { if (-not $f[$k]) { Fail "$($f.Id): missing $k" } }
         if ($f.Group -notin 'base', 'nova', 'cpu', 'opt-in', 'diag', 'proibida') { Fail "$($f.Id): group $($f.Group)" }
+        if ($f.Area -notin 'cpu', 'gpu', 'mem', 'shader', 'tex', 'visual', 'audio', 'fix', 'diag') { Fail "$($f.Id): area '$($f.Area)' (cpu gpu mem shader tex visual audio fix diag)" }
+        if ($f.Group -eq 'diag' -and $f.Area -ne 'diag') { Fail "$($f.Id): a diag flag has area diag" }
         if ($f.Risk -notin 'baixo', 'médio', 'alto') { Fail "$($f.Id): risk $($f.Risk)" }
         if (-not $f.On -and -not $f.Off) { Fail "$($f.Id): On and Off both empty (the flag changes nothing)" }
         foreach ($x in @($f.Requires) + @($f.With)) { if ($x -and $ids -notcontains $x) { Fail "$($f.Id): unknown id $x in Requires/With" } }
@@ -59,7 +61,8 @@ try {
         $k = if ($m.Groups[1].Success) { $m.Groups[1].Value } else { $m.Groups[2].Value }
         if (-not $strings.en.ContainsKey($k)) { Fail "string $k used in code but missing" }
     }
-    foreach ($g in 'base', 'nova', 'cpu', 'opt-in', 'diag', 'proibida') { if (-not $strings.en.ContainsKey("group.$g")) { Fail "string group.$g missing" } }
+    foreach ($g in 'base', 'nova', 'cpu', 'opt-in', 'diag', 'proibida') { foreach ($k in "group.$g", "group.short.$g") { foreach ($l in 'pt-BR', 'en') { if (-not $strings[$l].ContainsKey($k)) { Fail "string $l $k missing" } } } }
+    foreach ($a in 'cpu', 'gpu', 'mem', 'shader', 'tex', 'visual', 'audio', 'fix', 'diag') { foreach ($k in "area.$a", "area.short.$a") { foreach ($l in 'pt-BR', 'en') { if (-not $strings[$l].ContainsKey($k)) { Fail "string $l $k missing" } } } }
     foreach ($rk in 'baixo', 'médio', 'alto') { if (-not $strings.en.ContainsKey("risk.$rk")) { Fail "string risk.$rk missing" } }
 
     # 4. Séries = casos do tools\ab-fase2.ps1 (base = padrões da build, LARP_CPU_REPORT=1 como no ab-fase2).

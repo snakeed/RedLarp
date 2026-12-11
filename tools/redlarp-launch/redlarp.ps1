@@ -152,7 +152,7 @@ function Write-History($g, [string]$testing, [string]$comboName = '') {
 function Show-Combo([string]$name, $set, $st) {
     Write-Host ''
     Write-Host ('=== ' + (T 'cli.combo.title' $name) + ' ===') -ForegroundColor Cyan
-    Write-Host ('  {0,3} {1,-3} {2,-24} {3,-8} {4,-6} {5,-10} {6}' -f '#', '', 'flag', (T 'col.group'), (T 'col.risk'), (T 'col.status'), (T 'col.what')) -ForegroundColor DarkGray
+    Write-Host ('  {0,3} {1,-3} {2,-24} {3,-10} {4,-6} {5,-10} {6}' -f '#', '', 'flag', (T 'col.area'), (T 'col.risk'), (T 'col.status'), (T 'col.what')) -ForegroundColor DarkGray
     $groupColor = @{ base = 'Gray'; nova = 'Yellow'; cpu = 'Magenta'; 'opt-in' = 'White'; diag = 'DarkCyan' }
     $auto = Get-AutoIds @($set)
     for ($i = 0; $i -lt $R.Listed.Count; $i++) {
@@ -162,10 +162,10 @@ function Show-Combo([string]$name, $set, $st) {
         if (-not (Test-FlagSupported $f)) { $box = '---'; $state = 'ausente' }
         $color = if ($state -eq 'ausente') { 'DarkGray' } elseif ($state -eq 'reprovada') { 'DarkRed' } elseif ($state -eq 'aprovada') { 'Green' } else { $groupColor[$f.Group] }
         $extra = if ($f.Cache) { ' (' + (T 'col.recompiles') + ')' } else { '' }
-        Write-Host ('  {0,3} {1,-3} {2,-24} {3,-8} {4,-6} {5,-10} {6}{7}' -f ($i + 1), $box, $f.Id, (Get-GroupText $f.Group), (Get-RiskText $f.Risk), (Get-StateText $state), (Get-FlagText $f 'Short'), $extra) -ForegroundColor $color
+        Write-Host ('  {0,3} {1,-3} {2,-24} {3,-10} {4,-6} {5,-10} {6}{7}' -f ($i + 1), $box, $f.Id, (T "area.short.$($f.Area)"), (Get-RiskText $f.Risk), (Get-StateText $state), (Get-FlagText $f 'Short'), $extra) -ForegroundColor $color
     }
     foreach ($f in $R.Forbidden) {
-        Write-Host ('  {0,3} {1,-3} {2,-24} {3,-8} {4,-6} {5,-10} {6}' -f '-', '---', $f.Id, (Get-GroupText 'proibida'), (Get-RiskText $f.Risk), '', (Get-FlagText $f 'Long')) -ForegroundColor DarkGray
+        Write-Host ('  {0,3} {1,-3} {2,-24} {3,-10} {4,-6} {5,-10} {6}' -f '-', '---', $f.Id, (T "area.short.$($f.Area)"), (Get-RiskText $f.Risk), '', (Get-FlagText $f 'Long')) -ForegroundColor DarkGray
     }
     $pend = Get-PendingOn $set $st
     if ($pend.Count -gt 1) { Write-Host ('  ' + (T 'warn.manypending' $pend.Count ($pend -join ', '))) -ForegroundColor Yellow }
@@ -282,7 +282,7 @@ if ($Pick -in 'C', 'T') {
                 'i' {
                     Write-Host ''
                     Write-Host "  $($f.Id)  ($($f.Var): on=$(if ($f.On) { $f.On } else { 'default' }), off=$(if ($f.Off) { $f.Off } else { 'default' }))" -ForegroundColor Cyan
-                    Write-Host "  $(Get-GroupText $f.Group), $(Get-RiskText $f.Risk)$(if ($f.Cache) { ', ' + (T 'col.recompiles') }), $(Get-StateText $st[$f.Id].State)$(if ($st[$f.Id].Note) { ': ' + $st[$f.Id].Note })"
+                    Write-Host "  $(Get-AreaText $f.Area), $(Get-GroupText $f.Group), $(Get-RiskText $f.Risk)$(if ($f.Cache) { ', ' + (T 'col.recompiles') }), $(Get-StateText $st[$f.Id].State)$(if ($st[$f.Id].Note) { ': ' + $st[$f.Id].Note })"
                     Write-Host "  $(Get-FlagText $f 'Long')"
                     if ($f.Requires.Count) { Write-Host ('  ' + (T 'flag.requires' ($f.Requires -join ', '))) }
                     if ($f.With.Count) { Write-Host ('  ' + (T 'flag.with' ($f.With -join ', '))) }

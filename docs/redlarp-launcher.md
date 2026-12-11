@@ -138,3 +138,34 @@ target-cpu, features e SHA-256 de cada um):
 No launcher: Programa mostra Automático (Zen 5), Padrão, Fast, Zen 5, Diag; um A/B "Dois programas" de 2
 rodadas larp.exe x larp-fast.exe entra no Histórico com o exe certo em cada linha.
 **Esperado**: fast e zen5 com mediano igual ou menor que larp.exe nas cenas presas na CPU; diag pior.
+
+## Flags por área (2026-12-11)
+
+Cada flag tem agora um campo `Area` além do `Group`. O grupo continua dizendo **risco e estado** (base, nova,
+Etapa 2, opcional, diag, proibida: o que testar primeiro e o que vai para a stable); a área diz **onde** a flag
+atua. Na aba Combinações: **Agrupar por** Estado | Área, filtro **Área** (ex.: só Memória) e uma coluna com a
+outra dimensão (área quando agrupa por estado, grupo quando agrupa por área). O painel da flag e o CLI mostram a
+área. A escolha fica em `data\redlarp-last.txt`. `test-catalog.ps1` exige área válida em toda flag (e `diag`
+para as do grupo diag).
+
+| Área | Flags |
+|---|---|
+| fix | kills-go-on, amd-leave-out, heap-first-lane, alias-overlap-limit, cast-volumes, amd-glass-prepass |
+| gpu | scoped-copy-barrier, root-constants-first, root-deny-unused, opt-copy-batch, opt-list-reuse, opt-skip-untouched-lists, opt-view-mirror, fast-heap-tables, bvh-fences, byte-views, shared-tables, antilag2, one-queue, copy-enhanced-barrier, view-heap-uncapped |
+| mem | overbudget-reclaim, residency-priority, owned-slab, pack-copies, arena-keep, tex-block-64, alias-share, memory-orphans |
+| tex | detile-defer, files-buffered, filled-levels |
+| cpu | opt-release-held, parallel-bufslots, frame-spin, priority-boost, join-wake, record-above, record-highest, xma-priority-2, denormals-all, wait-spin, even-pacing, copy-memo, texture-at-cache, cores-ccd, cores-title, cores-free |
+| shader | coherent-views, no-live-quads, join-edges, uniform-loads, pipeline-wait, keep-world-load, quad-prewarm, pipeline-hold-normal, defer-cached-compute, defer-discards, mesh-edge-flags |
+| audio | denormals-audio, xma-mmcss, audio-lock |
+| visual | anisotropy, mip-bias |
+| diag | dred, card-times, cpu-report, mem-log, join-wake-report, record-priority-report, graph-nodes, gpu-timing, pipeline-stats, stacks-at-kill, title-watchdog-off, dsp-reverb-off, trainer |
+
+Áreas: `cpu` (threads, prioridades, ritmo de quadro), `gpu` (envio D3D12, barreiras, filas, root signature),
+`mem` (RAM/VRAM, residência, pools), `shader` (tradução e pipelines; quase todas recompilam), `tex` (texturas,
+arquivos, streaming), `visual` (qualidade de imagem), `audio`, `fix` (contornos de crash ou de defeito visual),
+`diag` (só log/medição). Dúvidas de classificação: `xma-priority-2` ficou em CPU (é prioridade de thread, caso
+2d da Etapa 2) e `frame-spin`/`even-pacing` em CPU (ritmo de quadro).
+
+**Teste**: Combinações → Agrupar por Área → filtro CPU: aparecem só as flags de CPU, as da Etapa 2 marcadas
+"Etapa 2" na coluna grupo; voltar para Estado restaura os grupos de antes. **Esperado**: nenhuma flag some
+(Todas as áreas + Mostrar avançadas = 77 linhas).
