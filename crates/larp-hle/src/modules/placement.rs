@@ -355,9 +355,94 @@ fn current_thread() -> *mut c_void {
 }
 
 /// Binds the calling thread, one that runs title code, where the title's
-/// threads run (the module's text). Called first by such a thread.
+/// threads run (the module's text), and gives it [`Denormals::All`]'s float
+/// mode. Called first by such a thread.
 pub fn title_thread() {
+    if denormals() == Denormals::All {
+        flush_denormals();
+    }
     bind(current_thread(), Side::Title);
+}
+
+/// Where MXCSR's flush-to-zero and denormals-are-zero bits are set
+/// (`LARP_DENORMALS`). Subnormal floats cost x86 cores a microcode assist
+/// of a hundred-odd cycles each; audio that decays to silence makes runs
+/// of them.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Denormals {
+    /// `keep`: no thread's mode changes.
+    Keep,
+    /// The default: the layer's own audio threads (the XMA decoder).
+    Audio,
+    /// `all`: those and every thread that runs title code too.
+    All,
+}
+
+/// [`Denormals`] from `LARP_DENORMALS`, read once.
+pub fn denormals() -> Denormals {
+    static MODE: OnceLock<Denormals> = OnceLock::new();
+    *MODE.get_or_init(|| {
+        let asked = std::env::var("LARP_DENORMALS").ok();
+        let mode = parse_denormals(asked.as_deref());
+        tracing::info!(
+            mode = ?mode,
+            "float mode: denormals flushed to zero on {} (LARP_DENORMALS=keep|audio|all)",
+            match mode {
+                Denormals::Keep => "no thread",
+                Denormals::Audio => "the layer's audio threads",
+                Denormals::All => "the audio threads and the title's threads",
+            }
+        );
+        mode
+    })
+}
+
+fn parse_denormals(asked: Option<&str>) -> Denormals {
+    match asked.map(|v| v.trim().to_ascii_lowercase()).as_deref() {
+        Some("keep" | "0" | "off") => Denormals::Keep,
+        Some("all" | "title") => Denormals::All,
+        _ => Denormals::Audio,
+    }
+}
+
+/// MXCSR's flush-to-zero (results) and denormals-are-zero (inputs) bits.
+#[cfg(target_arch = "x86_64")]
+const FTZ_DAZ: u32 = 0x8000 | 0x0040;
+
+/// Sets [`FTZ_DAZ`] on the calling thread, unless `LARP_DENORMALS=keep`.
+/// The layer's audio threads call it first; title threads get it through
+/// [`title_thread`] and [`CreateThread`] under [`Denormals::All`].
+pub fn flush_denormals() {
+    if denormals() == Denormals::Keep {
+        return;
+    }
+    #[cfg(target_arch = "x86_64")]
+    {
+        let mut csr = 0u32;
+        // SAFETY: reads and writes this thread's SSE control word; only the
+        // two denormal bits change.
+        unsafe {
+            std::arch::asm!("stmxcsr [{}]", in(reg) &raw mut csr, options(nostack));
+            csr |= FTZ_DAZ;
+            std::arch::asm!("ldmxcsr [{}]", in(reg) &raw const csr, options(nostack));
+        }
+    }
+}
+
+/// A title thread's start routine and its parameter, for [`title_start`].
+struct Start {
+    start: extern "system" fn(*mut c_void) -> u32,
+    parameter: *mut c_void,
+}
+
+/// Where a title image's new thread starts under [`Denormals::All`]: the
+/// float mode first, then the title's own start routine.
+extern "system" fn title_start(start: *mut c_void) -> u32 {
+    // SAFETY: made by `CreateThread` below with `Box::into_raw`, for this
+    // thread alone.
+    let Start { start, parameter } = *unsafe { Box::from_raw(start.cast::<Start>()) };
+    flush_denormals();
+    start(parameter)
 }
 
 /// [`title_thread`] for a thread of the layer's that does a frame's work
@@ -400,12 +485,34 @@ pub extern "system" fn CreateThread(
     id: *mut u32,
 ) -> *mut c_void {
     let create = host!("kernel32.dll", "CreateThread": extern "system" fn(*const c_void, usize, *const c_void, *mut c_void, u32, *mut u32) -> *mut c_void);
+    // Under `LARP_DENORMALS=all` the thread starts in `title_start`, which
+    // sets the float mode and calls the title's routine.
+    let wrapped = (!start.is_null() && denormals() == Denormals::All).then(|| {
+        // SAFETY: the title passes a thread start routine with this signature.
+        let routine = unsafe { std::mem::transmute::<*const c_void, extern "system" fn(*mut c_void) -> u32>(start) };
+        Box::into_raw(Box::new(Start { start: routine, parameter }))
+    });
+    let (host_start, host_parameter) = match wrapped {
+        Some(boxed) => (title_start as *const c_void, boxed.cast::<c_void>()),
+        None => (start, parameter),
+    };
     let bind_mask = bound_to();
     if bind_mask.is_none() && rec_mode() == RecMode::Off {
-        return create(attributes, stack, start, parameter, flags, id);
+        let thread = create(attributes, stack, host_start, host_parameter, flags, id);
+        if thread.is_null() {
+            if let Some(boxed) = wrapped {
+                // SAFETY: no thread was made to take it.
+                drop(unsafe { Box::from_raw(boxed) });
+            }
+        }
+        return thread;
     }
-    let thread = create(attributes, stack, start, parameter, flags | CREATE_SUSPENDED, id);
+    let thread = create(attributes, stack, host_start, host_parameter, flags | CREATE_SUSPENDED, id);
     if thread.is_null() {
+        if let Some(boxed) = wrapped {
+            // SAFETY: no thread was made to take it.
+            drop(unsafe { Box::from_raw(boxed) });
+        }
         return thread;
     }
     rec_created(thread, start, parameter);
@@ -958,8 +1065,10 @@ pub(crate) fn module() -> HleModule {
 #[cfg(test)]
 mod tests {
     use super::{
-        Boost, CONSOLE_PROCESSORS, Mode, RecMode, RecThread, largest_cache_mask, parse_boost_mode, parse_mode, parse_rec_mode,
+        Boost, CONSOLE_PROCESSORS, Mode, RecMode, RecThread, Denormals, largest_cache_mask, denormals, flush_denormals, parse_boost_mode, parse_denormals, parse_mode, parse_rec_mode,
     };
+    #[cfg(target_arch = "x86_64")]
+    use super::FTZ_DAZ;
     use std::ffi::OsStr;
 
     #[test]
@@ -1100,5 +1209,37 @@ mod tests {
     #[test]
     fn no_l3_cache_data_returns_an_empty_mask() {
         assert_eq!(largest_cache_mask(&[], u64::MAX, false), 0);
+    }
+
+    #[test]
+    fn denormals_setting_parses() {
+        assert_eq!(parse_denormals(None), Denormals::Audio);
+        assert_eq!(parse_denormals(Some("")), Denormals::Audio);
+        assert_eq!(parse_denormals(Some(" KEEP ")), Denormals::Keep);
+        assert_eq!(parse_denormals(Some("0")), Denormals::Keep);
+        assert_eq!(parse_denormals(Some("all")), Denormals::All);
+        assert_eq!(parse_denormals(Some("title")), Denormals::All);
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    #[test]
+    fn flushing_sets_only_the_two_denormal_bits() {
+        if denormals() == Denormals::Keep {
+            return;
+        }
+        let (before, after) = std::thread::spawn(|| {
+            let read = || {
+                let mut csr = 0u32;
+                // SAFETY: reads this thread's SSE control word.
+                unsafe { std::arch::asm!("stmxcsr [{}]", in(reg) &raw mut csr, options(nostack)) };
+                csr
+            };
+            let before = read();
+            flush_denormals();
+            (before, read())
+        })
+        .join()
+        .unwrap();
+        assert_eq!(after, before | FTZ_DAZ);
     }
 }

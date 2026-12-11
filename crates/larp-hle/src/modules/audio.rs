@@ -1239,6 +1239,27 @@ fn voice_log(xma: &Xma) {
 /// helpers' level it takes its turn again; a user of many cores who
 /// rather keeps the decoder out of the way of everything sets 0. If the
 /// thread does not start, the log says so and there is nothing to wake.
+/// Registers the calling thread with MMCSS as "Pro Audio" for the rest of
+/// its life (`LARP_XMA_MMCSS=1`).
+#[cfg(windows)]
+fn pro_audio_thread() {
+    let done = crate::host::function("avrt.dll", "AvSetMmThreadCharacteristicsW").is_some_and(|address| {
+        type SetCharacteristics = unsafe extern "system" fn(*const u16, *mut u32) -> *mut std::ffi::c_void;
+        // SAFETY: the System32 export has this signature; the task name is
+        // NUL-terminated and the registration lasts as long as the thread.
+        unsafe {
+            let set = std::mem::transmute::<usize, SetCharacteristics>(address);
+            let mut index = 0;
+            !set(windows_sys::w!("Pro Audio"), &mut index).is_null()
+        }
+    });
+    if done {
+        tracing::info!("XMA decoder: registered with MMCSS as Pro Audio");
+    } else {
+        tracing::warn!(error = %std::io::Error::last_os_error(), "XMA decoder: MMCSS refused Pro Audio");
+    }
+}
+
 fn wake_decoder() {
     static DECODER: OnceLock<Option<std::thread::Thread>> = OnceLock::new();
     static PARKED: AtomicBool = AtomicBool::new(false);
@@ -1248,15 +1269,24 @@ fn wake_decoder() {
             .ok()
             .and_then(|v| v.trim().parse::<i32>().ok())
             .map_or(1, |p| p.clamp(-2, 2));
-        tracing::info!(priority, "XMA decoder: thread (LARP_XMA_PRIORITY)");
+        // MMCSS "Pro Audio" lifts the thread into the scheduler's real-time
+        // band while it is busy: opt-in, since the default above is the
+        // helpers' own level on purpose (#1970).
+        let mmcss = std::env::var("LARP_XMA_MMCSS").is_ok_and(|v| v.trim() == "1");
+        tracing::info!(priority, mmcss, "XMA decoder: thread (LARP_XMA_PRIORITY, LARP_XMA_MMCSS)");
         decoder_thread(std::thread::Builder::new()
             .name("larp XMA decoder".into())
             .spawn(move || {
+                super::placement::flush_denormals();
                 #[cfg(windows)]
                 if priority != 0 {
                     use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority};
                     // SAFETY: this thread's own priority.
                     unsafe { SetThreadPriority(GetCurrentThread(), priority) };
+                }
+                #[cfg(windows)]
+                if mmcss {
+                    pro_audio_thread();
                 }
                 let mut busy = Vec::new();
                 loop {
