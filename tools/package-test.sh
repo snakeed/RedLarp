@@ -16,8 +16,9 @@
 # redlarp-flags.psd1, redlarp-strings.psd1; a stable zip opens it in simple mode). PACKAGE_DOCS="<files>" puts those
 # markdowns in the zip's docs\ folder (default: the A/B plans, docs/*-ab.md and
 # docs/vodka-port-nivel*.md; every dev build ships them). PACKAGE_ZNVER5=<path> adds that build as
-# bin\larp-znver5.exe beside the portable bin\larp.exe (redlarp.ps1 starts it
-# on Zen 5 processors only).
+# bin\larp-zen5.exe beside the portable bin\larp.exe (the launcher starts it
+# on Zen 5 processors only). A test zip also takes every program tools/build-dev.ps1
+# left in target/dev-variants (larp.exe, larp-fast/-zen5/-diag[/-tracy].exe); see below.
 # PACKAGE_PRS=<file> replaces the third-party PR list worked out from the
 # titles (a picked commit can end in an issue's "(#N)", not its PR's). Commits titled
 # "PR #N: ..." or ending in "(#N)" (third-party PRs picked for a test build) are listed apart
@@ -39,6 +40,16 @@ root=$(git rev-parse --show-toplevel)
 cd "$root"
 prev=${2:-$(git describe --tags --abbrev=0 --match 'v*-amd' HEAD)}
 exe=${PACKAGE_EXE:-target/release/larp.exe}
+# The dev programs from tools/build-dev.ps1 (larp-fast/-zen5/-diag/-tracy.exe). A test zip
+# takes them, and its larp.exe, from target/dev-variants when it is there; PACKAGE_VARIANTS=
+# (empty) leaves them out, PACKAGE_VARIANTS=<dir> points elsewhere.
+if [ "${PACKAGE_KIND:-test}" = stable ]; then variants=${PACKAGE_VARIANTS-}; else variants=${PACKAGE_VARIANTS-target/dev-variants}; fi
+[ -n "$variants" ] && [ ! -f "$variants/variants.txt" ] && { echo "warning: no $variants/variants.txt (powershell tools/build-dev.ps1); packaging larp.exe only" >&2; variants=; }
+if [ -n "$variants" ]; then
+    [ -z "${PACKAGE_EXE:-}" ] && exe=$variants/larp.exe
+    built=$(sed -n '1s/.*, \([0-9a-f]*\)\(-dirty\)\{0,1\}$/\1/p' "$variants/variants.txt")
+    case "$(git rev-parse --short HEAD)" in "$built"*) ;; *) echo "warning: $variants was built at $built, HEAD is $(git rev-parse --short HEAD)" >&2 ;; esac
+fi
 replace=target/shader-replace
 [ -f "$exe" ] || { echo "no $exe: cargo build --release -p larp" >&2; exit 1; }
 [ -d "$replace" ] || { echo "no $replace" >&2; exit 1; }
@@ -97,13 +108,31 @@ cp -r "$replace" "$out/stage/bin/shader-replace"
 sha=$(sha256sum "$exe" | cut -d' ' -f1)
 extra=
 znver_note=
-if [ -n "${PACKAGE_ZNVER5:-}" ]; then
-    cp "$PACKAGE_ZNVER5" "$out/stage/bin/larp-znver5.exe"
-    extra="SHA-256 bin\\larp-znver5.exe (so Ryzen 9000 / Zen 5): $(sha256sum "$PACKAGE_ZNVER5" | cut -d' ' -f1)"
+if [ -n "$variants" ]; then
+    cp "$variants/variants.txt" "$out/stage/bin/redlarp-variants.txt"
+    for f in "$variants"/larp-*.exe; do
+        [ -f "$f" ] || continue
+        cp "$f" "$out/stage/bin/"
+        extra="${extra:+$extra
+}SHA-256 bin\\$(basename "$f"): $(sha256sum "$f" | cut -d' ' -f1)"
+    done
     znver_note="
-### Build comum (\`bin\\larp.exe\`) vs Zen 5 (\`bin\\larp-znver5.exe\`)
+### Programas deste pacote (o mesmo codigo, compilado de jeitos diferentes; escolha em Programa no redlarp.cmd)
+- **\`bin\\larp.exe\`** (padrao): como o zip oficial, roda em qualquer CPU. E a referencia dos A/B.
+- **\`bin\\larp-fast.exe\`**: perfil \`fast\` (LTO completo) com AVX2 (Intel Haswell+, qualquer Ryzen). Mais rapido na CPU.
+- **\`bin\\larp-zen5.exe\`**: perfil \`fast\` com \`target-cpu=znver5\`, so Ryzen 9000 / Ryzen AI 300 (fecha nas outras CPUs).
+- **\`bin\\larp-diag.exe\`**: logs de depuracao e as chaves de diagnostico. Para crash e bug visual; **nao use para medir**.
+- **\`bin\\larp-tracy.exe\`** (quando houver): zonas para o Tracy Profiler; nao use para medir.
+O redlarp.cmd escolhe sozinho o mais rapido que roda na sua CPU (Automatico) e mostra so os que rodam nela.
+Para comparar dois programas: Teste A/B > Dois programas."
+fi
+if [ -n "${PACKAGE_ZNVER5:-}" ]; then
+    cp "$PACKAGE_ZNVER5" "$out/stage/bin/larp-zen5.exe"
+    extra="SHA-256 bin\\larp-zen5.exe (so Ryzen 9000 / Zen 5): $(sha256sum "$PACKAGE_ZNVER5" | cut -d' ' -f1)"
+    znver_note="
+### Build comum (\`bin\\larp.exe\`) vs Zen 5 (\`bin\\larp-zen5.exe\`)
 - **\`bin\\larp.exe\` (comum / portavel):** compilada para x86-64 generico; roda em qualquer CPU Intel ou AMD.
-- **\`bin\\larp-znver5.exe\` (especial Zen 5):** compilada com \`target-cpu=znver5\` (perfil \`fast\` com LTO) exclusivamente para **AMD Ryzen 9000 e Ryzen AI 300**. Acelera o lado da **CPU** (carregamento, descompressao/streaming \`BCPack\`, traducao de shaders e preparacao de comandos) — nao aumenta FPS quando o gargalo e a GPU. Fecha imediatamente em CPUs nao-Zen 5, por isso o \`redlarp.cmd\` so a oferece quando detecta um Zen 5 e usa a \`larp.exe\` portavel nos demais."
+- **\`bin\\larp-zen5.exe\` (especial Zen 5):** compilada com \`target-cpu=znver5\` (perfil \`fast\` com LTO) exclusivamente para **AMD Ryzen 9000 e Ryzen AI 300**. Acelera o lado da **CPU** (carregamento, descompressao/streaming \`BCPack\`, traducao de shaders e preparacao de comandos) — nao aumenta FPS quando o gargalo e a GPU. Fecha imediatamente em CPUs nao-Zen 5, por isso o \`redlarp.cmd\` so a oferece quando detecta um Zen 5 e usa a \`larp.exe\` portavel nos demais."
 fi
 launcher=
 if [ "${PACKAGE_LAUNCHER:-0}" = 1 ]; then

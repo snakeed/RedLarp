@@ -304,7 +304,7 @@ $xaml = @'
       <TabItem x:Name="TabAB" Tag="t:tab.ab">
         <Grid>
           <Grid.ColumnDefinitions><ColumnDefinition Width="460"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-          <StackPanel Grid.Column="0" Margin="0,0,14,0">
+          <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto" Margin="0,0,14,0"><StackPanel Margin="0,0,8,0">
             <TextBlock Tag="t:ab.what" FontWeight="SemiBold" Margin="0,0,0,6"/>
             <RadioButton x:Name="AbModeFlag" GroupName="abmode" Tag="t:ab.mode.flag" IsChecked="True" Margin="0,2"/>
             <ComboBox x:Name="AbFlagBox" Margin="20,4,0,8"/>
@@ -321,6 +321,13 @@ $xaml = @'
               <TextBlock Text="A" VerticalAlignment="Center"/><ComboBox x:Name="AbComboA" Grid.Column="1" Margin="0,0,0,4"/>
               <TextBlock Grid.Row="1" Text="B" VerticalAlignment="Center"/><ComboBox x:Name="AbComboB" Grid.Row="1" Grid.Column="1"/>
             </Grid>
+            <RadioButton x:Name="AbModeExes" GroupName="abmode" Tag="t:ab.mode.exes" Margin="0,2"/>
+            <Grid Margin="20,4,0,8">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="22"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+              <Grid.RowDefinitions><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+              <TextBlock Text="A" VerticalAlignment="Center"/><ComboBox x:Name="AbExeA" Grid.Column="1" Margin="0,0,0,4"/>
+              <TextBlock Grid.Row="1" Text="B" VerticalAlignment="Center"/><ComboBox x:Name="AbExeB" Grid.Row="1" Grid.Column="1"/>
+            </Grid>
             <StackPanel Orientation="Horizontal" Margin="0,4,0,10">
               <Label Tag="t:ab.rounds"/>
               <ComboBox x:Name="AbRounds" Width="60"/>
@@ -334,7 +341,7 @@ $xaml = @'
               <Button x:Name="BtnAbApprove" Tag="t:btn.approve" Margin="0,0,8,8"/>
               <Button x:Name="BtnAbReject" Tag="t:btn.reject" Margin="0,0,8,8"/>
             </WrapPanel>
-          </StackPanel>
+          </StackPanel></ScrollViewer>
           <DockPanel Grid.Column="1">
             <TextBlock DockPanel.Dock="Top" Tag="t:ab.queue" Foreground="#A9A1A7" Margin="0,0,0,4"/>
             <ListBox x:Name="AbQueue" DockPanel.Dock="Top" Height="190" Background="#1C171D" BorderBrush="#3D202A" BorderThickness="1"/>
@@ -370,11 +377,12 @@ $xaml = @'
             <RadioButton x:Name="ConsoleS" GroupName="console" Content="Series S"/>
             <StackPanel x:Name="ExePanel" Orientation="Horizontal">
               <Label Tag="t:opt.exe"/>
-              <ComboBox x:Name="ExeBox" Width="190" Margin="0,0,14,0" VerticalAlignment="Center"/>
+              <ComboBox x:Name="ExeBox" Width="230" Margin="0,0,14,0" VerticalAlignment="Center"/>
             </StackPanel>
             <CheckBox x:Name="WorldChk" Tag="t:opt.world"/>
             <CheckBox x:Name="IntroChk" Tag="t:opt.intro"/>
           </WrapPanel>
+          <TextBlock x:Name="ExeHint" Foreground="#A9A1A7" FontSize="11" Margin="4,2,0,0" TextWrapping="Wrap"/>
           <TextBlock x:Name="WorldHint" Tag="t:opt.world.hint" Foreground="#A9A1A7" FontSize="11" Margin="4,2,0,0" TextWrapping="Wrap"/>
           <DockPanel x:Name="EnvPanel" Margin="0,8,0,0">
             <Button x:Name="BtnCopyEnv" DockPanel.Dock="Right" Tag="t:btn.copy" VerticalAlignment="Top" Margin="8,0,0,0"/>
@@ -401,7 +409,7 @@ foreach ($n in 'LangBox', 'ModeBtn', 'MarkBox', 'SimplePanel', 'SimpleList', 'Si
     'BtnNext', 'BtnStable', 'ShowAdvanced', 'WarnBar', 'WarnText', 'FlagGrid', 'DetTitle', 'DetMeta', 'DetLong', 'DetLinks', 'BtnDoc', 'BtnAbFlag',
     'BtnApprove', 'BtnReject', 'BtnPending', 'AbModeFlag', 'AbFlagBox', 'AbModeSeries', 'AbSeriesBox', 'AbBaseBuild', 'AbEnvAb', 'AbModeCombos', 'AbComboA', 'AbComboB',
     'AbRounds', 'BtnAbBuild', 'BtnAbNext', 'BtnAbApprove', 'BtnAbReject', 'AbQueue', 'AbResults', 'HistFilter', 'BtnHistReload', 'BtnHistLogs', 'BtnHistPlayLog',
-    'BtnHistZip', 'HistGrid', 'MachineText', 'ConsoleX', 'ConsoleS', 'ExePanel', 'ExeBox', 'WorldChk', 'IntroChk', 'WorldHint', 'EnvPanel', 'BtnCopyEnv', 'EnvText', 'StatusText', 'PlayBtn') {
+    'BtnHistZip', 'HistGrid', 'MachineText', 'ConsoleX', 'ConsoleS', 'ExePanel', 'ExeBox', 'ExeHint', 'AbModeExes', 'AbExeA', 'AbExeB', 'WorldChk', 'IntroChk', 'WorldHint', 'EnvPanel', 'BtnCopyEnv', 'EnvText', 'StatusText', 'PlayBtn') {
     $ui[$n] = $W.FindName($n)
     if ($null -eq $ui[$n]) { throw "XAML: $n not found" }
 }
@@ -549,9 +557,16 @@ function Update-ProfileLists {
     $si = [array]::IndexOf(@($R.Series | ForEach-Object { $_.Id }), $S.Last.series)
     $ui.AbSeriesBox.SelectedIndex = [math]::Max(0, $si)
 
-    $exeItems = @((T 'exe.auto'), (T 'exe.znver5'), (T 'exe.portable'))
-    $ui.ExeBox.ItemsSource = $exeItems
-    $ui.ExeBox.SelectedIndex = switch ($S.Last.exe) { 'znver5' { 1 } 'portable' { 2 } default { 0 } }
+    $runs = @($R.Variants | Where-Object { $_.Runs })
+    $auto = Get-AutoVariant
+    $S.ExeIds = @('auto') + @($runs | ForEach-Object { $_.Id })
+    $ui.ExeBox.ItemsSource = @((T 'exe.auto' $(if ($auto) { T "exe.$($auto.Id)" } else { '-' }))) + @($runs | ForEach-Object { T "exe.$($_.Id)" })
+    $ui.ExeBox.SelectedIndex = [math]::Max(0, [array]::IndexOf($S.ExeIds, (Resolve-ExeChoice $S.Last.exe)))
+    $names = @($runs | ForEach-Object { T "exe.$($_.Id)" })
+    $ui.AbExeA.ItemsSource = $names; $ui.AbExeB.ItemsSource = $names
+    $ui.AbExeA.SelectedIndex = 0; $ui.AbExeB.SelectedIndex = [math]::Min(1, $names.Count - 1)
+    $ui.AbModeExes.IsEnabled = $runs.Count -ge 2
+    Update-ExeHint
     $S.Loading = $false
 }
 
@@ -678,19 +693,27 @@ function Update-Preview {
     if ($R.GameError) { $ui.StatusText.Text = $R.GameError }
 }
 
+function Update-ExeHint {
+    $v = Get-ExeVariant (Get-ExeChoice)
+    $ui.ExeHint.Text = if ($v) { "$($v.File): $(T "exe.$($v.Id).about")" + $(if (-not $v.Measure) { '  ' + (T 'exe.nomeasure') } else { '' }) } else { '' }
+    $ui.ExeHint.Foreground = if ($v -and -not $v.Measure) { '#FFD27A' } else { '#A9A1A7' }
+}
+
 function Set-Mode {
     $simple = $R.Mode -eq 'simple'
     $ui.SimplePanel.Visibility = if ($simple) { 'Visible' } else { 'Collapsed' }
     $ui.Tabs.Visibility = if ($simple) { 'Collapsed' } else { 'Visible' }
     $ui.EnvPanel.Visibility = if ($simple) { 'Collapsed' } else { 'Visible' }
     $ui.IntroChk.Visibility = if ($simple) { 'Collapsed' } else { 'Visible' }
-    $ui.ExePanel.Visibility = if ($R.HasZnver -and $R.Zen5) { 'Visible' } else { 'Collapsed' }
+    $many = @($R.Variants | Where-Object { $_.Runs }).Count -gt 1
+    $ui.ExePanel.Visibility = if ($many) { 'Visible' } else { 'Collapsed' }
+    $ui.ExeHint.Visibility = $ui.ExePanel.Visibility
     $ui.ModeBtn.Content = if ($simple) { T 'btn.mode.full' } else { T 'btn.mode.simple' }
     Update-Preview
 }
 
 # ===================================================================================== partida
-function Get-ExeChoice { switch ($ui.ExeBox.SelectedIndex) { 1 { 'znver5' } 2 { 'portable' } default { 'auto' } } }
+function Get-ExeChoice { if ($S.ExeIds -and $ui.ExeBox.SelectedIndex -gt 0) { $S.ExeIds[$ui.ExeBox.SelectedIndex] } else { 'auto' } }
 function Get-Console { if ($ui.ConsoleS.IsChecked) { 's' } else { 'x' } }
 
 # Ctx: @{ Kind = 'play'|'ab'; Label; Env; Combo; Series; Testing; QueueItem }
@@ -698,7 +721,7 @@ function Start-Play($ctx) {
     if ($S.Run) { return }
     if (Update-RedlarpGame) { Show-Info $R.GameError 'Warning'; Update-Preview; return }
     try {
-        $run = Start-LarpGame $ctx.Env $ctx.Label (Get-Console) ([bool]$ui.WorldChk.IsChecked) ([bool]$ui.IntroChk.IsChecked) (Get-ExeChoice) -DryRun:($DryRun -or $S.Smoke)
+        $run = Start-LarpGame $ctx.Env $ctx.Label (Get-Console) ([bool]$ui.WorldChk.IsChecked) ([bool]$ui.IntroChk.IsChecked) $(if ($ctx.Exe) { $ctx.Exe } else { Get-ExeChoice }) -DryRun:($DryRun -or $S.Smoke)
     } catch { Show-Info $_.Exception.Message 'Error'; return }
     $S.Run = $run; $S.RunCtx = $ctx
     $S.Last.console = Get-Console; $S.Last.world = $(if ($ui.WorldChk.IsChecked) { 'y' } else { 'n' }); $S.Last.intro = $(if ($ui.IntroChk.IsChecked) { 'y' } else { 'n' })
@@ -789,6 +812,17 @@ function New-AbQueue {
                 $q += @{ Label = "$($series.Id) $($sr.Name) #$i"; Side = $sr.Name; Name = $sr.Name; Env = $sr.Env; Testing = $sr.Name; Series = $series.Id + $(if ($ui.AbEnvAb.IsChecked) { ' (ab-fase2 env)' }) }
             }
         }
+    } elseif ($ui.AbModeExes.IsChecked) {
+        $runs = @($R.Variants | Where-Object { $_.Runs })
+        $va = $runs[$ui.AbExeA.SelectedIndex]; $vb = $runs[$ui.AbExeB.SelectedIndex]
+        $S.AbFlag = $null; $S.AbMode = 'exes'
+        if (-not $va -or -not $vb -or $va.Id -eq $vb.Id) { Show-Info (T 'ab.exes.same') 'Warning'; return }
+        $envC = Get-FlagEnv @($baseSet)
+        $test = "$($va.File) x $($vb.File)"
+        for ($i = 1; $i -le $rounds; $i++) {
+            $q += @{ Label = "A/B $test - A$i ($($va.File))"; Side = 'A'; Name = $va.File; Env = $envC; Testing = $test; Series = ''; Exe = $va.Id }
+            $q += @{ Label = "A/B $test - B$i ($($vb.File))"; Side = 'B'; Name = $vb.File; Env = $envC; Testing = $test; Series = ''; Exe = $vb.Id }
+        }
     } else {
         $a = [string]$ui.AbComboA.SelectedItem; $b = [string]$ui.AbComboB.SelectedItem
         $S.AbFlag = $null; $S.AbMode = 'combos'
@@ -799,6 +833,8 @@ function New-AbQueue {
         }
     }
     foreach ($item in $q) { $item.Status = T 'res.short.queued'; $item.Summary = $null; $item.Result = '' }
+    $used = @($q | ForEach-Object { Get-ExeVariant $(if ($_.Exe) { $_.Exe } else { Get-ExeChoice }) } | Where-Object { $_ -and -not $_.Measure } | ForEach-Object { $_.File } | Select-Object -Unique)
+    if ($used.Count -and -not $S.Smoke) { Show-Info (T 'ab.nomeasure' ($used -join ', ')) 'Warning' }
     $S.Queue = $q; $S.QueueIndex = 0
     Save-Last
     Update-Queue
@@ -843,7 +879,7 @@ function Start-NextAb {
     if (-not $S.Smoke -and -not $DryRun) {
         if (-not (Confirm-Ask (T 'ab.confirm' $q.Label))) { $q.Status = T 'res.short.queued'; Update-Queue; return }
     }
-    Start-Play @{ Kind = 'ab'; Label = $q.Label; Env = $q.Env; Combo = $S.Last.combo; Series = $q.Series; Testing = $q.Testing; QueueItem = $q }
+    Start-Play @{ Kind = 'ab'; Label = $q.Label; Env = $q.Env; Combo = $S.Last.combo; Series = $q.Series; Testing = $q.Testing; QueueItem = $q; Exe = $q.Exe }
 }
 
 # ===================================================================================== zip-logs
@@ -1025,7 +1061,7 @@ $ui.BtnAbBuild.Add_Click({ New-AbQueue })
 $ui.BtnAbNext.Add_Click({ Start-NextAb })
 $ui.BtnAbApprove.Add_Click({ if ($S.AbFlag) { Request-Decision $S.AbFlag (T 'ab.decide' $S.AbFlag.Id) 0 $S.Last.combo; Update-FlagRows } })
 $ui.BtnAbReject.Add_Click({ if ($S.AbFlag) { Request-Decision $S.AbFlag (T 'ab.decide' $S.AbFlag.Id) 1 $S.Last.combo; Update-FlagRows } })
-foreach ($c in 'AbModeFlag', 'AbModeSeries', 'AbModeCombos') { $ui[$c].Add_Checked({ $S.Queue = @(); $S.QueueIndex = 0; if (-not $S.Loading) { Update-Queue } }) }
+foreach ($c in 'AbModeFlag', 'AbModeSeries', 'AbModeCombos', 'AbModeExes') { $ui[$c].Add_Checked({ $S.Queue = @(); $S.QueueIndex = 0; if (-not $S.Loading) { Update-Queue } }) }
 
 $ui.HistFilter.Add_TextChanged({ Update-History })
 $ui.BtnHistReload.Add_Click({ Update-History })
@@ -1036,7 +1072,7 @@ $ui.BtnHistZip.Add_Click({ Invoke-ZipLogs })
 $ui.SimpleReport.Add_Click({ Invoke-ZipLogs })
 $ui.BtnCopyEnv.Add_Click({ [Windows.Clipboard]::SetText($ui.EnvText.Text) })
 foreach ($c in 'ConsoleX', 'ConsoleS', 'WorldChk', 'IntroChk') { $ui[$c].Add_Click({ Update-Preview }) }
-$ui.ExeBox.Add_SelectionChanged({ if ($S.Loading) { return }; Update-ExeVars (Get-LarpExePath (Get-ExeChoice)); Update-FlagRows })
+$ui.ExeBox.Add_SelectionChanged({ if ($S.Loading) { return }; Update-ExeVars (Get-LarpExePath (Get-ExeChoice)); Update-ExeHint; Update-FlagRows })
 
 function Invoke-PlaySelected {
     $t = Get-PlayTarget
@@ -1095,6 +1131,11 @@ if ($SmokeTest) {
         while ($S.QueueIndex -lt $S.Queue.Count) { Start-NextAb }
         $ui.AbModeCombos.IsChecked = $true; New-AbQueue
         while ($S.QueueIndex -lt $S.Queue.Count) { Start-NextAb }
+        if ($ui.AbModeExes.IsEnabled) {
+            $ui.AbModeExes.IsChecked = $true; $ui.AbExeA.SelectedIndex = 0; $ui.AbExeB.SelectedIndex = 1; New-AbQueue
+            while ($S.QueueIndex -lt $S.Queue.Count) { Start-NextAb }
+            if (@($S.Queue | Where-Object { $_.Exe }).Count -ne $S.Queue.Count) { throw 'exe A/B queue without Exe' }
+        }
         $ui.LangBox.SelectedIndex = 1; $ui.LangBox.SelectedIndex = 0
         $R.Mode = 'simple'; Set-Mode; Invoke-PlaySelected
         Remove-Combo 'smoke-b'

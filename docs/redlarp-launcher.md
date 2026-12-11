@@ -109,3 +109,32 @@ Nenhuma mudança no código do jogo. Só o launcher.
 
 **Esperado**: o testador escolhe flags e casos com clique, vê o que vai rodar antes de jogar, e as rodadas
 da Etapa 2 pelo launcher têm o mesmo ambiente do `ab-fase2.ps1` (menos o trainer, a não ser que pedido).
+
+## Programas do pacote dev (2026-12-11)
+
+Todo zip dev leva o mesmo código compilado de quatro jeitos (`tools/build-dev.ps1` → `target\dev-variants\`,
+e o `package-test.sh` pega de lá sozinho num zip de teste; `bin\redlarp-variants.txt` diz commit, perfil,
+target-cpu, features e SHA-256 de cada um):
+
+| Arquivo | Como | Roda em | Mede? |
+|---|---|---|---|
+| `larp.exe` | release (LTO thin), x86-64 | qualquer CPU | sim: a referência, igual ao zip oficial |
+| `larp-fast.exe` | perfil fast (LTO fat), x86-64-v3 | AVX2: Intel Haswell+, qualquer Ryzen | sim |
+| `larp-zen5.exe` | perfil fast, znver5 | Ryzen 9000 / Ryzen AI 300 | sim |
+| `larp-diag.exe` | perfil diag + `diagnostics` | qualquer CPU | **não**: logs de depuração e chaves de diagnóstico |
+| `larp-tracy.exe` | perfil tracy + `tracy`, x86-64-v3 (só com `-Variants ...,tracy`) | AVX2 | **não**: profiler |
+
+- Launcher: **Programa** no rodapé lista só os que existem no pacote e rodam nesta CPU (AVX2 conferido pelo
+  Windows, Zen 5 pelo nome da CPU). **Automático** = zen5, senão fast, senão larp.exe. Diag e tracy aparecem
+  com o aviso "não use para medir", e um A/B montado com eles avisa antes de começar.
+- **Teste A/B > Dois programas**: A e B com a mesma combinação, só muda o exe (ex.: `larp.exe` x `larp-fast.exe`
+  para saber quanto o LTO/AVX2 ganha nesta máquina). O histórico guarda o exe de cada rodada.
+- Cada exe tem as suas `LARP_` lidas à parte: trocar o programa atualiza as flags ausentes.
+- `larp-znver5.exe` de pacotes antigos continua sendo reconhecido como Zen 5; `PACKAGE_ZNVER5` agora grava
+  `larp-zen5.exe`.
+
+**Teste**: `.\tools\build-dev.ps1` (4 builds; o primeiro fast/zen5 leva mais por causa do LTO fat), depois
+`PACKAGE_LAUNCHER=1 tools/package-test.sh <nome>`; no zip, `bin\` tem os 4 exes + `redlarp-variants.txt`.
+No launcher: Programa mostra Automático (Zen 5), Padrão, Fast, Zen 5, Diag; um A/B "Dois programas" de 2
+rodadas larp.exe x larp-fast.exe entra no Histórico com o exe certo em cada linha.
+**Esperado**: fast e zen5 com mediano igual ou menor que larp.exe nas cenas presas na CPU; diag pior.

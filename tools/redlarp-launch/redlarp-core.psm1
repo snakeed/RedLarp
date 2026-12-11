@@ -38,7 +38,7 @@ function Initialize-Redlarp {
         Strings = $str; Lang = 'en'; Mode = 'full'
         GameDir = ''; Title = ''; GameError = ''; Opt = $null
         ExeVars = $null; ExeVarsFor = ''; Machine = $null
-        Cpu = ''; Zen5 = $false; PortableExe = (Join-Path $bin 'larp.exe'); ZnverExe = (Join-Path $bin 'larp-znver5.exe'); HasZnver = $false
+        Cpu = ''; Zen5 = $false; Avx2 = $true; Variants = @(); PortableExe = (Join-Path $bin 'larp.exe')
     }
     $script:R = $r
     New-Item -ItemType Directory -Force $r.DataDir, $r.Logs | Out-Null
@@ -53,7 +53,13 @@ function Initialize-Redlarp {
 
     try { $r.Cpu = (Get-CimInstance Win32_Processor | Select-Object -First 1).Name.Trim() } catch { }
     $r.Zen5 = $r.Cpu -match 'Ryzen [3579] 9\d{3}' -or $r.Cpu -match 'Ryzen AI'
-    $r.HasZnver = Test-Path $r.ZnverExe
+    try {
+        if (-not ('RlNative.RlCpu' -as [type])) {
+            Add-Type -Namespace RlNative -Name RlCpu -MemberDefinition '[DllImport("kernel32.dll")] public static extern bool IsProcessorFeaturePresent(uint f);'
+        }
+        $r.Avx2 = [RlNative.RlCpu]::IsProcessorFeaturePresent(40)   # PF_AVX2_INSTRUCTIONS_AVAILABLE
+    } catch { }
+    Update-Variants
 
     Update-RedlarpGame | Out-Null
     $last2 = Read-RedlarpLast
@@ -176,11 +182,44 @@ function Update-RedlarpGame {
     $r.GameError
 }
 
-# Qual larp.exe: 'znver5' só com o pacote znver5 e um Zen 5; senão o portável.
-function Get-LarpExePath([string]$Choice) {
+# ------------------------------------------------------------------------------------------ qual larp.exe
+# Os programas que um pacote dev traz em bin\ (tools/build-dev.ps1). Measure = $false: o programa muda o que
+# é medido (logs de depuração, profiler); serve para achar um crash ou um gargalo, não para comparar tempos.
+$script:VariantDefs = @(
+    @{ Id = 'release'; Files = @('larp.exe'); Needs = ''; Measure = $true }
+    @{ Id = 'fast'; Files = @('larp-fast.exe'); Needs = 'avx2'; Measure = $true }
+    @{ Id = 'zen5'; Files = @('larp-zen5.exe', 'larp-znver5.exe'); Needs = 'zen5'; Measure = $true }
+    @{ Id = 'diag'; Files = @('larp-diag.exe'); Needs = ''; Measure = $false }
+    @{ Id = 'tracy'; Files = @('larp-tracy.exe'); Needs = 'avx2'; Measure = $false }
+)
+function Update-Variants {
     $r = $script:R
-    if ($r.HasZnver -and $r.Zen5 -and $Choice -ne 'portable') { return $r.ZnverExe }
-    $r.PortableExe
+    $r.Variants = @(foreach ($d in $script:VariantDefs) {
+            $file = $d.Files | ForEach-Object { Join-Path $r.Bin $_ } | Where-Object { Test-Path $_ } | Select-Object -First 1
+            if (-not $file) { continue }
+            $ok = switch ($d.Needs) { 'avx2' { $r.Avx2 } 'zen5' { $r.Zen5 } default { $true } }
+            [pscustomobject]@{ Id = $d.Id; Path = $file; File = (Split-Path -Leaf $file); Runs = [bool]$ok; Needs = $d.Needs; Measure = $d.Measure }
+        })
+}
+function Get-Variant([string]$Id) { $script:R.Variants | Where-Object { $_.Id -eq $Id } | Select-Object -First 1 }
+# Escolha antiga do redlarp-last.txt: znver5 -> zen5, portable -> release.
+function Resolve-ExeChoice([string]$Choice) {
+    switch ($Choice) { 'znver5' { 'zen5' } 'portable' { 'release' } '' { 'auto' } default { $Choice } }
+}
+# 'auto' = o mais rápido que roda nesta CPU e serve para medir: zen5, senão fast, senão larp.exe.
+function Get-AutoVariant {
+    foreach ($id in 'zen5', 'fast', 'release') { $v = Get-Variant $id; if ($v -and $v.Runs) { return $v } }
+    $null
+}
+function Get-ExeVariant([string]$Choice) {
+    $Choice = Resolve-ExeChoice $Choice
+    $v = if ($Choice -ne 'auto') { Get-Variant $Choice }
+    if (-not $v -or -not $v.Runs) { $v = Get-AutoVariant }
+    $v
+}
+function Get-LarpExePath([string]$Choice) {
+    $v = Get-ExeVariant $Choice
+    if ($v) { $v.Path } else { $script:R.PortableExe }
 }
 
 # ------------------------------------------------------------------------------------------ última escolha

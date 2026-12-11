@@ -33,7 +33,7 @@ param(
     [switch]$SeriesX,
     [switch]$WorldMenu,
     [switch]$Intro,
-    [ValidateSet('', 'auto', 'portable', 'znver5')]
+    [ValidateSet('', 'auto', 'release', 'fast', 'zen5', 'diag', 'tracy', 'portable', 'znver5')]
     [string]$Exe = '',
     [ValidateSet('', 'auto', 'pt-BR', 'en')]
     [string]$Lang = '',
@@ -80,14 +80,26 @@ if ($SeriesS) { $console = 's' } elseif ($SeriesX) { $console = 'x' }
 elseif ($asked) { $console = $last.console }
 else { $console = Read-Choice (T 'cli.console') $last.console @('x', 's') }
 
+$runs = @($R.Variants | Where-Object { $_.Runs })
 if (-not $Exe) {
-    $Exe = $last.exe
-    if ($R.HasZnver -and $R.Zen5 -and -not $asked) {
-        $def = if ($Exe -eq 'portable') { 'p' } else { 'z' }
-        $Exe = if ((Read-Choice (T 'cli.exe') $def @('z', 'p')) -eq 'p') { 'portable' } else { 'znver5' }
+    $Exe = Resolve-ExeChoice $last.exe
+    if ($runs.Count -gt 1 -and -not $asked) {
+        Write-Host (T 'cli.exe')
+        $auto = Get-AutoVariant
+        Write-Host ("  [0] " + (T 'exe.auto' $(if ($auto) { T "exe.$($auto.Id)" } else { '-' })))
+        for ($i = 0; $i -lt $runs.Count; $i++) {
+            $v = $runs[$i]
+            Write-Host ("  [{0}] {1}  ({2})" -f ($i + 1), (T "exe.$($v.Id)"), (T "exe.$($v.Id).about")) -ForegroundColor $(if ($v.Measure) { 'Gray' } else { 'DarkYellow' })
+        }
+        $def = [string]([math]::Max(0, [array]::IndexOf(@($runs | ForEach-Object { $_.Id }), $Exe) + 1))
+        $ans = Read-Choice (T 'cli.exe.pick') $def @(0..$runs.Count | ForEach-Object { "$_" })
+        $Exe = if ($ans -eq '0') { 'auto' } else { $runs[[int]$ans - 1].Id }
     }
 }
-if ($Exe -eq 'znver5' -and -not ($R.HasZnver -and $R.Zen5)) { Write-Warning (T 'cli.noznver' $R.Cpu) }
+$Exe = Resolve-ExeChoice $Exe
+$chosen = Get-ExeVariant $Exe
+if ($Exe -ne 'auto' -and (-not $chosen -or $chosen.Id -ne $Exe)) { Write-Warning (T 'cli.novariant' $Exe $(if ($chosen) { $chosen.File } else { 'larp.exe' })) }
+if ($chosen -and -not $chosen.Measure) { Write-Warning (T 'exe.nomeasure') }
 
 if ($WorldMenu) { $world = 'y' }
 elseif ($asked) { $world = $last.world }
@@ -102,7 +114,7 @@ if ($Combo) {
 if (-not $last.combo -or $comboNames -notcontains $last.combo) { $last.combo = $comboNames[0] }
 
 $last.profile = $Pick; $last.console = $console; $last.world = $world
-$last.exe = if ($Exe -in 'portable', 'znver5') { $Exe } else { 'auto' }
+$last.exe = $Exe
 Save-RedlarpLast $last
 
 # --- Uma partida (espera o jogo fechar) -------------------------------------------------------------
