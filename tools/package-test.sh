@@ -11,8 +11,9 @@
 # PACKAGE_NOTES=<file> adds that file's text to the LEIA-ME. PACKAGE_EXE=<path>
 # packages that larp.exe instead of target/release's (a --profile fast build).
 # PACKAGE_KIND=stable labels the LEIA-ME a stable build instead of a test
-# one. PACKAGE_LAUNCHER=1 adds tools/redlarp-launch (redlarp.cmd at the top,
-# bin\redlarp.ps1, bin\redlarp-flags.psd1). PACKAGE_DOCS="<files>" puts those
+# one. PACKAGE_LAUNCHER=1 adds tools/redlarp-launch (redlarp.cmd, the window, and
+# redlarp-cli.cmd at the top; bin\redlarp-gui.ps1, redlarp.ps1, redlarp-core.psm1,
+# redlarp-flags.psd1, redlarp-strings.psd1; a stable zip opens it in simple mode). PACKAGE_DOCS="<files>" puts those
 # markdowns in the zip's docs\ folder (default: the A/B plans, docs/*-ab.md and
 # docs/vodka-port-nivel*.md; every dev build ships them). PACKAGE_ZNVER5=<path> adds that build as
 # bin\larp-znver5.exe beside the portable bin\larp.exe (redlarp.ps1 starts it
@@ -106,20 +107,30 @@ if [ -n "${PACKAGE_ZNVER5:-}" ]; then
 fi
 launcher=
 if [ "${PACKAGE_LAUNCHER:-0}" = 1 ]; then
-    cp tools/redlarp-launch/redlarp.cmd "$out/stage/"
-    cp tools/redlarp-launch/redlarp.ps1 tools/redlarp-launch/redlarp-flags.psd1 "$out/stage/bin/"
-    launcher="Iniciar: redlarp.cmd (escolhe perfil, Series X/S e World Menu no F10; Enter repete o ultimo)
-ou series-x.cmd / series-s.cmd como antes.
-Perfis: [1] Estavel (comece por aqui), [2] Recomendado (a build como vem), [3] Seguro,
-[5] Captura de crash (DRED), [C] Minha combinacao (liga uma flag por vez sobre o Estavel,
-com descricao e risco de cada uma; registra cada partida em logs\\combo-historico.csv e
-exporta a combinacao aprovada com 'e'), [T] Teste A/B de uma flag (rodadas alternadas)."
+    cp tools/redlarp-launch/redlarp.cmd tools/redlarp-launch/redlarp-cli.cmd "$out/stage/"
+    cp tools/redlarp-launch/redlarp.ps1 tools/redlarp-launch/redlarp-gui.ps1 tools/redlarp-launch/redlarp-core.psm1 \
+        tools/redlarp-launch/redlarp-flags.psd1 tools/redlarp-launch/redlarp-strings.psd1 "$out/stage/bin/"
+    # A stable zip opens the launcher in simple mode (Estavel / Seguro / Captura de crash + Jogar);
+    # the "Modo completo" button at the top still reaches the test tabs.
+    if [ "${PACKAGE_KIND:-test}" = stable ]; then echo simple >"$out/stage/bin/redlarp-mode.txt"; fi
+    launcher="Iniciar: redlarp.cmd abre a janela do RedLarp (pt-BR / English).
+  Modo simples: Estavel (comece por aqui), Seguro, Captura de crash (DRED), Series X/S,
+  World Menu no F10 e Relatar problema (zip dos logs).
+  Modo completo (botao no topo): perfis, combinacoes salvas (varias, com nome; importar/exportar),
+  teste A/B guiado (uma flag, uma serie de casos como a Etapa 2 de CPU, ou duas combinacoes)
+  e historico em logs\\combo-historico.csv.
+redlarp-cli.cmd mantem os menus de texto; series-x.cmd / series-s.cmd continuam como antes."
 fi
-docs_list=${PACKAGE_DOCS:-$(ls docs/*-ab.md docs/vodka-port-nivel*.md 2>/dev/null || true)}
+docs_list=${PACKAGE_DOCS:-$(ls docs/*-ab.md docs/vodka-port-nivel*.md docs/redlarp-launcher.md docs/environment-variables.md docs/troubleshooting-and-crashes.md 2>/dev/null || true)}
 docs_note=
 if [ -n "$docs_list" ]; then
     mkdir -p "$out/stage/docs"
     for d in $docs_list; do cp "$d" "$out/stage/docs/"; done
+    # The launcher's flag catalog points at the CPU plan's phases (perf-plan\\fase-N-*.md).
+    if [ "${PACKAGE_LAUNCHER:-0}" = 1 ] && [ -d docs/perf-plan ]; then
+        mkdir -p "$out/stage/docs/perf-plan"
+        cp docs/perf-plan/*.md "$out/stage/docs/perf-plan/"
+    fi
     docs_note="Planos de A/B (o que mudou, como testar, o que esperar): docs\\ no pacote
 $(for d in $docs_list; do echo "  - docs\\$(basename "$d")"; done)"
 fi

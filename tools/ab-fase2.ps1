@@ -3,6 +3,11 @@
     Testes A/B das flags (Fases 2, 3 e 4) a partir da pasta do pacote, por menu ou -Case.
 
 .DESCRIPTION
+    SUBSTITUIDO pelo launcher (redlarp.cmd, aba Teste A/B > Uma serie): os casos 2a..4-dred vivem agora
+    em tools\redlarp-launch\redlarp-flags.psd1 (Series) com os mesmos nomes e o mesmo ambiente, conferidos
+    por tools\redlarp-launch\test-catalog.ps1. Este script fica para reproduzir os numeros de 2026-12-09
+    (que foram medidos com LARP_TRAINER=1, LARP_WORLD_MENU=1 e LARP_CPU_REPORT=1 em todos os casos).
+
     Copie para a pasta do pacote (ao lado de bin\, game-dir.txt e options.ini) e rode por
     ab-fase2.cmd. O ambiente base e o mesmo do bin\launch.ps1: as LARP_* do shell sao
     apagadas e so as do caso entram. Cada execucao grava logs\ab-<caso>-<exe>-<data>.log e,
