@@ -126,15 +126,21 @@ pub(crate) fn before_target_draw(list: &HostList, target: This, pipeline: &HostP
     if !SHOWN.iter().any(|s| s.load(Ordering::Relaxed) == shown) {
         return;
     }
-    let composite =
-        triangle && INTERFACE_COMPOSITE.iter().all(|hash| pipeline.stages.iter().any(|s| s.shader.hash == *hash));
+    let key = std::ptr::from_ref(pipeline) as usize;
+    // Lock-free sets of the handful of pipelines that ever draw into a
+    // presented texture: the shader hashes are compared once a pipeline,
+    // on its first one-triangle draw, and each pipeline is logged once.
+    static COMPOSITE: Keys<4> = Keys::new();
+    static NOT_COMPOSITE: Keys<24> = Keys::new();
+    static LOGGED: Keys<24> = Keys::new();
+    let composite = is_composite(&COMPOSITE, &NOT_COMPOSITE, key, triangle, || {
+        INTERFACE_COMPOSITE
+            .iter()
+            .all(|hash| pipeline.stages.iter().any(|s| s.shader.hash == *hash))
+    });
     if !composite {
         HUD_COUNTS[HUD_OTHERS].fetch_add(1, Ordering::Relaxed);
-        static SEEN: Mutex<Vec<usize>> = Mutex::new(Vec::new());
-        let key = std::ptr::from_ref(pipeline) as usize;
-        let mut seen = lock(&SEEN);
-        if !seen.contains(&key) && seen.len() < 24 {
-            seen.push(key);
+        if LOGGED.add(key) {
             let hashes: Vec<&str> = pipeline.stages.iter().map(|s| s.shader.hash.as_str()).collect();
             tracing::info!(
                 pipeline = %pipeline.name,
@@ -321,4 +327,102 @@ pub(crate) fn presented(shown: &ID3D12Resource) -> Option<ID3D12Resource> {
         );
     }
     first.map(|c| c.texture)
+}
+
+/// A few pipeline addresses, read without a lock; added under one. Host
+/// pipelines are never freed, so an address keeps naming its pipeline.
+struct Keys<const N: usize> {
+    keys: [AtomicUsize; N],
+    len: AtomicU32,
+    lock: Mutex<()>,
+}
+
+impl<const N: usize> Keys<N> {
+    const fn new() -> Self {
+        Self { keys: [const { AtomicUsize::new(0) }; N], len: AtomicU32::new(0), lock: Mutex::new(()) }
+    }
+
+    fn has(&self, key: usize) -> bool {
+        let n = (self.len.load(Ordering::Acquire) as usize).min(N);
+        self.keys[..n].iter().any(|k| k.load(Ordering::Relaxed) == key)
+    }
+
+    /// Adds `key`: whether it was not there and fitted.
+    fn add(&self, key: usize) -> bool {
+        if self.has(key) {
+            return false;
+        }
+        let _guard = lock(&self.lock);
+        let n = (self.len.load(Ordering::Relaxed) as usize).min(N);
+        if n == N || self.keys[..n].iter().any(|k| k.load(Ordering::Relaxed) == key) {
+            return false;
+        }
+        self.keys[n].store(key, Ordering::Relaxed);
+        self.len.store((n + 1) as u32, Ordering::Release);
+        true
+    }
+}
+
+/// Whether a draw of pipeline `key` is the interface composite: one
+/// triangle (`triangle`) and the composite's shaders (`matches`, asked once
+/// a pipeline and kept in `composite` or `not_composite`). A draw that is
+/// not one triangle says nothing about the pipeline's shaders, so it is
+/// not kept: the pipeline's later one-triangle draws are still compared.
+fn is_composite<const C: usize, const O: usize>(
+    composite: &Keys<C>,
+    not_composite: &Keys<O>,
+    key: usize,
+    triangle: bool,
+    matches: impl FnOnce() -> bool,
+) -> bool {
+    if !triangle {
+        return false;
+    }
+    if composite.has(key) {
+        return true;
+    }
+    if not_composite.has(key) {
+        return false;
+    }
+    let matched = matches();
+    if matched {
+        composite.add(key);
+    } else {
+        not_composite.add(key);
+    }
+    matched
+}
+
+#[cfg(test)]
+mod composite_tests {
+    use super::*;
+
+    #[test]
+    fn a_draw_that_is_not_one_triangle_does_not_hide_the_composite() {
+        let composite = Keys::<4>::new();
+        let other = Keys::<24>::new();
+        assert!(!is_composite(&composite, &other, 7, false, || panic!("not asked")));
+        assert!(is_composite(&composite, &other, 7, true, || true));
+        assert!(is_composite(&composite, &other, 7, true, || panic!("kept")));
+        assert!(!is_composite(&composite, &other, 7, false, || panic!("not asked")));
+    }
+
+    #[test]
+    fn a_pipeline_whose_shaders_differ_is_compared_once() {
+        let composite = Keys::<4>::new();
+        let other = Keys::<24>::new();
+        assert!(!is_composite(&composite, &other, 9, true, || false));
+        assert!(!is_composite(&composite, &other, 9, true, || panic!("kept")));
+        assert!(is_composite(&composite, &other, 3, true, || true));
+    }
+
+    #[test]
+    fn keys_add_once_and_stop_when_full() {
+        let keys = Keys::<2>::new();
+        assert!(keys.add(1));
+        assert!(!keys.add(1));
+        assert!(keys.add(2));
+        assert!(!keys.add(3));
+        assert!(keys.has(1) && keys.has(2) && !keys.has(3));
+    }
 }
