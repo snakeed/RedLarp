@@ -12,7 +12,9 @@
 # packages that larp.exe instead of target/release's (a --profile fast build).
 # PACKAGE_KIND=stable labels the LEIA-ME a stable build instead of a test
 # one. PACKAGE_LAUNCHER=1 adds tools/redlarp-launch (redlarp.cmd at the top,
-# bin\redlarp.ps1). PACKAGE_ZNVER5=<path> adds that build as
+# bin\redlarp.ps1, bin\redlarp-flags.psd1). PACKAGE_DOCS="<files>" puts those
+# markdowns in the zip's docs\ folder (default: the A/B plans, docs/*-ab.md and
+# docs/vodka-port-nivel*.md; every dev build ships them). PACKAGE_ZNVER5=<path> adds that build as
 # bin\larp-znver5.exe beside the portable bin\larp.exe (redlarp.ps1 starts it
 # on Zen 5 processors only).
 # PACKAGE_PRS=<file> replaces the third-party PR list worked out from the
@@ -105,9 +107,21 @@ fi
 launcher=
 if [ "${PACKAGE_LAUNCHER:-0}" = 1 ]; then
     cp tools/redlarp-launch/redlarp.cmd "$out/stage/"
-    cp tools/redlarp-launch/redlarp.ps1 "$out/stage/bin/"
+    cp tools/redlarp-launch/redlarp.ps1 tools/redlarp-launch/redlarp-flags.psd1 "$out/stage/bin/"
     launcher="Iniciar: redlarp.cmd (escolhe perfil, Series X/S e World Menu no F10; Enter repete o ultimo)
-ou series-x.cmd / series-s.cmd como antes."
+ou series-x.cmd / series-s.cmd como antes.
+Perfis: [1] Estavel (comece por aqui), [2] Recomendado (a build como vem), [3] Seguro,
+[5] Captura de crash (DRED), [C] Minha combinacao (liga uma flag por vez sobre o Estavel,
+com descricao e risco de cada uma; registra cada partida em logs\\combo-historico.csv e
+exporta a combinacao aprovada com 'e'), [T] Teste A/B de uma flag (rodadas alternadas)."
+fi
+docs_list=${PACKAGE_DOCS:-$(ls docs/*-ab.md docs/vodka-port-nivel*.md 2>/dev/null || true)}
+docs_note=
+if [ -n "$docs_list" ]; then
+    mkdir -p "$out/stage/docs"
+    for d in $docs_list; do cp "$d" "$out/stage/docs/"; done
+    docs_note="Planos de A/B (o que mudou, como testar, o que esperar): docs\\ no pacote
+$(for d in $docs_list; do echo "  - docs\\$(basename "$d")"; done)"
 fi
 if [ "${PACKAGE_KIND:-test}" = stable ]; then
     kind="versao estavel"
@@ -119,9 +133,9 @@ O RedLarp e uma versao de testes e desenvolvimento para AMD Radeon em apoio ao l
 else
     kind="build de TESTE"
     kind_note="AVISO [Test / Pre-release]: build de testes para desenvolvimento do larpcity/larp em AMD Radeon. Ainda nao foi amplamente testada — toda nova implementacao validada aqui vira PR no upstream.
-Se houver crash ou problema visual no perfil [1] Recommended, teste o perfil [2] Safe (ou [4] GPU crash capture para DRED) no redlarp.cmd e envie logs com bin\\larp.exe zip-logs."
+Comece pelo perfil [1] Estavel do redlarp.cmd. Se houver crash ou problema visual, teste o [3] Seguro (ou [5] Captura de crash para DRED) e envie logs com bin\\larp.exe zip-logs."
     rn_badge="Pre-release [Test]"
-    rn_warn="> **Aviso (${rn_badge}):** Esta e uma build de **testes e desenvolvimento** para AMD Radeon em apoio ao **larpcity/larp** e **ainda nao foi amplamente testada**. Todas as novas implementacoes validadas aqui sao enviadas como PRs ao upstream. Se algo falhar no perfil \`[1] Recommended\`, tente \`[2] Safe\` (ou \`[4] GPU crash capture\` para DRED) no \`redlarp.cmd\` e reporte com \`bin\\larp.exe zip-logs\`."
+    rn_warn="> **Aviso (${rn_badge}):** Esta e uma build de **testes e desenvolvimento** para AMD Radeon em apoio ao **larpcity/larp** e **ainda nao foi amplamente testada**. Todas as novas implementacoes validadas aqui sao enviadas como PRs ao upstream. Comece pelo perfil \`[1] Estavel\` do \`redlarp.cmd\`; se algo falhar, tente \`[3] Seguro\` (ou \`[5] Captura de crash\` para DRED) e reporte com \`bin\\larp.exe zip-logs\`. Os planos de A/B de cada mudanca estao em \`docs\\\` no zip."
 fi
 cat >"$out/stage/LEIA-ME-$name.txt" <<EOF
 RedLarp $name (UPDATE) - Windows, AMD Radeon - $kind
@@ -142,7 +156,9 @@ Cache: $cache
 
 Instalar: extraia por cima de uma pasta Larp\\ AMD existente (substitui
 bin\\larp.exe e bin\\shader-replace\\).${launcher:+
-$launcher}
+$launcher}${docs_note:+
+
+$docs_note}
 
 SHA-256 bin\\larp.exe: $sha${extra:+
 $extra}

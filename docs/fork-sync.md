@@ -184,7 +184,8 @@ anterior) e o SHA-256 do `larp.exe`.
 
 Opções extras de empacotamento e nomes:
 - **Nomenclatura:** `vX.Y.Z-amd-redlarp.N` para builds **Stable** (`PACKAGE_KIND=stable`), e `vX.Y.Z-amd-redlarp.N-rcM` para **Pre-release / RC** (`[Test]`).
-- **`PACKAGE_LAUNCHER=1`:** inclui `redlarp.cmd` e `bin\redlarp.ps1` (menu interativo de perfis `LARP_*`, escolha de `Series X` / `Series S`, `larp-znver5.exe` em Zen 5 e toggle do World Menu no `F10`).
+- **`PACKAGE_LAUNCHER=1`:** inclui `redlarp.cmd`, `bin\redlarp.ps1` e `bin\redlarp-flags.psd1` (perfis `LARP_*`, Estável, modo `[C]` para montar a combinação estável uma flag por vez com histórico em `logs\combo-historico.csv`, modo `[T]` de A/B, `Series X` / `Series S`, `larp-znver5.exe` em Zen 5 e World Menu no `F10`). Toda flag nova ganha uma entrada no `redlarp-flags.psd1` no mesmo commit do código.
+- **`PACKAGE_DOCS`:** markdowns copiados para `docs\` no zip; o padrão são os planos de A/B (`docs/*-ab.md`, `docs/vodka-port-nivel*.md`). Toda build dev leva esses arquivos.
 - **`PACKAGE_ZNVER5=<caminho>`:** inclui `bin\larp-znver5.exe` ao lado do `bin\larp.exe` portável.
 
 Build de teste com PRs de terceiros: branch `amd-<versão>-prs` a partir da

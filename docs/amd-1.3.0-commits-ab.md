@@ -274,6 +274,17 @@ fechado a fila (use-after-free). Fila e rotina agora são resolvidas antes de pu
 
 ---
 
+## Testar pelo `redlarp.cmd`
+
+- **[1] Estável:** a base (`LARP_FRAME_SPIN_US=0`, `LARP_DENORMALS=keep`; o resto no padrão da build).
+- **[C] Minha combinação:** lista todas as flags de `bin\redlarp-flags.psd1` com descrição, risco, se recompila
+  shaders e a seção deste markdown (`i <n>`). `p` liga a próxima sugerida; Enter joga. Ao fechar, o resumo de
+  frametime e a sua resposta (ok / problema / crash) vão para `logs\combo-historico.csv`; com uma só flag pendente
+  ligada, o launcher pergunta se ela é aprovada (entra na combinação) ou reprovada (sai). `e` exporta
+  `logs\redlarp-combo-<data>.txt`, que vira o perfil Recomendado da próxima build.
+- **[T] Teste A/B:** escolhe uma flag e roda A (sem) e B (com) alternados, depois mostra a média de cada lado.
+- Itens sem variável (sempre ligados) só se comparam entre builds.
+
 ## Ordem sugerida de teste
 
 1. Regressão geral da `-dev` sem variáveis (E1, E3, E6, D6, D7): rota + save/load + cutscene + 30 min.
