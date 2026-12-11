@@ -50,6 +50,50 @@ fn even_pacing() -> bool {
     })
 }
 
+/// The default of [`spin_margin`]: Windows' `sleep` overshoots by about
+/// 0.5–1.5 ms, so 1.5 ms covers it (VODKA f57e5a41's `SPIN_MARGIN`).
+const SPIN_MARGIN_US: u64 = 1500;
+
+/// `LARP_FRAME_SPIN_US=<µs>`: how much of a wait for the next tick is spun
+/// rather than slept, so a capped frame begins on its tick and not up to a
+/// millisecond and a half after it. `0` sleeps the whole wait (as before);
+/// at most 5000. Default [`SPIN_MARGIN_US`].
+fn spin_margin() -> Duration {
+    static MARGIN: std::sync::OnceLock<Duration> = std::sync::OnceLock::new();
+    *MARGIN.get_or_init(|| {
+        let us = spin_margin_from(std::env::var("LARP_FRAME_SPIN_US").ok().as_deref());
+        tracing::info!(us, "frame pacing: the last microseconds before a tick are spun (LARP_FRAME_SPIN_US, 0 = sleep only)");
+        Duration::from_micros(us)
+    })
+}
+
+fn spin_margin_from(asked: Option<&str>) -> u64 {
+    asked.and_then(|v| v.trim().parse::<u64>().ok()).map_or(SPIN_MARGIN_US, |us| us.min(5000))
+}
+
+/// How a wait of `wait` is split into a sleep and a spin after it, given
+/// `margin`: the spin is the last `margin` of the wait (all of a shorter one).
+fn sleep_spin_split(wait: Duration, margin: Duration) -> (Duration, Duration) {
+    let spin = wait.min(margin);
+    (wait - spin, spin)
+}
+
+/// Waits `wait`: sleeps through most of it, then spins to its end, so the
+/// sleep's overshoot does not delay the frame.
+fn sleep_then_spin(wait: Duration) {
+    if wait.is_zero() {
+        return;
+    }
+    let deadline = Instant::now() + wait;
+    let (sleep, _) = sleep_spin_split(wait, spin_margin());
+    if !sleep.is_zero() {
+        std::thread::sleep(sleep);
+    }
+    while Instant::now() < deadline {
+        std::hint::spin_loop();
+    }
+}
+
 fn clock() -> std::sync::MutexGuard<'static, Option<Clock>> {
     CLOCK.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -245,7 +289,7 @@ pub(crate) extern "system" fn wait(
         std::thread::sleep(limit);
         TIMEOUT
     } else {
-        std::thread::sleep(wait);
+        sleep_then_spin(wait);
         last(kind).fetch_max(tick, Ordering::Relaxed);
         if even {
             // The begin kept on the even schedule when on time (the sleep's few hundred
@@ -308,7 +352,29 @@ pub(crate) extern "system" fn statistics(
 
 #[cfg(test)]
 mod tests {
-    use super::target_fps_from;
+    use super::{sleep_spin_split, spin_margin_from, target_fps_from, SPIN_MARGIN_US};
+    use std::time::Duration;
+
+    #[test]
+    fn spin_margin_reads_the_switch_and_clamps() {
+        assert_eq!(spin_margin_from(None), SPIN_MARGIN_US);
+        assert_eq!(spin_margin_from(Some("0")), 0);
+        assert_eq!(spin_margin_from(Some(" 800 ")), 800);
+        assert_eq!(spin_margin_from(Some("99999")), 5000);
+        assert_eq!(spin_margin_from(Some("nonsense")), SPIN_MARGIN_US);
+    }
+
+    #[test]
+    fn a_wait_sleeps_then_spins_its_last_margin() {
+        let ms = Duration::from_millis;
+        let us = Duration::from_micros;
+        assert_eq!(sleep_spin_split(ms(10), us(1500)), (us(8500), us(1500)));
+        // Shorter than the margin: all spun.
+        assert_eq!(sleep_spin_split(us(700), us(1500)), (Duration::ZERO, us(700)));
+        // Margin 0: all slept, as before the switch.
+        assert_eq!(sleep_spin_split(ms(10), Duration::ZERO), (ms(10), Duration::ZERO));
+        assert_eq!(sleep_spin_split(Duration::ZERO, us(1500)), (Duration::ZERO, Duration::ZERO));
+    }
 
     #[test]
     fn target_fps_uses_the_request_then_the_setting_and_clamps() {
