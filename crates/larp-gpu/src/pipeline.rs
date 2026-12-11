@@ -62,6 +62,10 @@ pub(crate) struct Shader {
     pub(crate) hash: String,
     container: Arc<[u8]>,
     translated: OnceLock<Option<Translated>>,
+    /// The translation without its `shader_replace` code, made only when
+    /// the host refuses a pipeline built with the replacement
+    /// ([`Shader::unreplaced_translated`]).
+    unreplaced: OnceLock<Option<Translated>>,
     /// A pixel program's quad mask variant ([`Shader::quad_translated`]).
     quad: OnceLock<Option<Translated>>,
 }
@@ -111,6 +115,7 @@ fn shader_hashed(stage: &'static str, bytes: &[u8], full: blake3::Hash) -> Arc<S
                 hash: full.to_hex()[..16].to_owned(),
                 container: Arc::from(bytes),
                 translated: OnceLock::new(),
+                unreplaced: OnceLock::new(),
                 quad: OnceLock::new(),
             })
         })
@@ -265,6 +270,33 @@ impl Shader {
         )
     }
 
+    /// The translation as the translator made it, without the replacement
+    /// `shader_replace` put in its place: what a pipeline falls back on when
+    /// the host refuses its root signature or pipeline with the replacement
+    /// (a replacement from another fork's pack that does not fit, VODKA
+    /// 490597cd). None for a program that does not translate (its
+    /// replacement is all there is).
+    pub(crate) fn unreplaced_translated(&self) -> Option<&Translated> {
+        timed(&self.unreplaced, || {
+            if self.container.is_empty() {
+                return None;
+            }
+            let zone = larp_tracy::zone!("shader translation (unreplaced)", "{} {}", self.stage, self.hash);
+            let done = catch_translation(self.stage, &self.hash, false, || translate(&self.container, false));
+            drop(zone);
+            match done {
+                Ok(t) => {
+                    crate::halves::translated(&self.hash, self.stage, &t.host);
+                    Some(t)
+                }
+                Err(e) => {
+                    tracing::warn!(stage = self.stage, hash = %self.hash, error = %e, "shader: no translation to fall back on");
+                    None
+                }
+            }
+        })
+    }
+
     /// A pixel program's quad mask variant, made on first use: its translation
     /// that begins by killing the pixels the draw's quad sample mask leaves out
     /// and is depth-tested after it runs
@@ -392,6 +424,7 @@ pub(crate) fn quad_mask_stage(first: &Shader) -> Option<Arc<Shader>> {
         hash: format!("{}-quad-mask", first.hash),
         container: Arc::from([]),
         translated,
+        unreplaced: OnceLock::new(),
         quad: OnceLock::new(),
     }))
 }
