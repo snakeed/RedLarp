@@ -952,7 +952,7 @@ $ui.LangBox.Add_SelectionChanged({
     })
 $ui.ModeBtn.Add_Click({
         $R.Mode = if ($R.Mode -eq 'simple') { 'full' } else { 'simple' }
-        $S.Last.advanced = if ($R.Mode -eq 'full') { 'y' } else { 'n' }; Save-Last
+        $S.Last.mode = $R.Mode; Save-Last
         Set-Mode
     })
 

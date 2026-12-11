@@ -169,3 +169,24 @@ arquivos, streaming), `visual` (qualidade de imagem), `audio`, `fix` (contornos 
 **Teste**: Combinações → Agrupar por Área → filtro CPU: aparecem só as flags de CPU, as da Etapa 2 marcadas
 "Etapa 2" na coluna grupo; voltar para Estado restaura os grupos de antes. **Esperado**: nenhuma flag some
 (Todas as áreas + Mostrar avançadas = 77 linhas).
+
+## O que sobrevive a uma atualização (2026-12-11)
+
+O zip UPDATE troca `bin\` (programas, launcher, catálogo) e não traz `data\` nem `logs\`. Ficam: combinações
+(`data\redlarp-combos\`), aprovada/reprovada de cada flag (`data\redlarp-flags-status.txt`), últimas escolhas
+(`data\redlarp-last.txt`, inclusive o modo simples/completo escolhido no botão) e o histórico.
+
+- Uma combinação guarda **só o que o testador mudou** em relação ao Estável (`# redlarp-combo v2`). O resto
+  segue o catálogo instalado: uma flag nova que entra ligada no Estável vem ligada; uma que sai do Estável sai;
+  uma removida do catálogo é ignorada. Antes, uma combinação salva desligava (`=0`) toda flag base nova que o
+  arquivo não citava. Arquivos antigos (lista completa) continuam valendo como estão e passam ao formato novo
+  na próxima vez que forem salvos.
+- Flag nova aparece como `pendente`; Ids renomeados seguem `Renamed`.
+- Uma flag que o `larp.exe` atual não tem continua na combinação (só não entra no ambiente), para não sumir ao
+  abrir a combinação com um programa mais antigo.
+- Stable: o mesmo launcher roda numa build mais antiga; o que o exe não tem aparece "ausente". Na branch
+  stable, `test-catalog.ps1 -AllowAbsent` (em `amd-1.3.0-stable` faltam 6: frame-spin, denormals-audio,
+  arena-keep, alias-overlap-limit, denormals-all, xma-mmcss).
+
+**Teste**: `test-catalog.ps1` (seção 8 simula uma combinação de versão anterior: a flag base nova vem ligada,
+o salvo só tem `arena-keep=on`, e uma flag ausente do exe não some). **Esperado**: `catalog OK`.

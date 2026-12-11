@@ -6,6 +6,7 @@
 .EXAMPLE
     powershell -NoProfile -File tools\redlarp-launch\test-catalog.ps1
 #>
+param([switch]$AllowAbsent)
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
 $repo = (Resolve-Path (Join-Path $here '..\..')).Path
@@ -31,7 +32,12 @@ try {
         if (@($ignored | Where-Object { $v -like $_ }).Count) { continue }
         Fail "$v is read in $($code[$v].Substring($repo.Length + 1)) but is neither a flag nor in Ignored (redlarp-flags.psd1)"
     }
-    foreach ($v in $catVars) { if (-not $code.ContainsKey($v)) { Fail "catalog var $v is not read anywhere in crates/ or apps/" } }
+    # -AllowAbsent: numa branch mais antiga (stable) o catálogo pode ter flags que o código ainda não tem; o
+    # launcher as mostra como ausentes, lendo o larp.exe.
+    foreach ($v in $catVars) {
+        if ($code.ContainsKey($v)) { continue }
+        if ($AllowAbsent) { Write-Host "absent in this tree (shown as absent): $v" -ForegroundColor DarkYellow } else { Fail "catalog var $v is not read anywhere in crates/ or apps/ (on an older branch: -AllowAbsent)" }
+    }
 
     # 2. Ids únicos, campos, referências.
     $ids = @($R.Flags | ForEach-Object { $_.Id })
@@ -138,6 +144,22 @@ try {
     $imp = Import-Combo $exp 'Imported'
     $ia = ($imp | Sort-Object) -join ","; $ca = ($c | Sort-Object) -join ","; if ($ia -ne $ca) { Fail "export/import round trip: $ia vs $ca" }
     foreach ($bad in '', ' x', 'a/b', ('x' * 41)) { if (Test-ComboName $bad) { Fail "name '$bad' accepted" } }
+
+    # 8. Atualização: o que a combinação não cita segue o catálogo novo.
+    $dir = Join-Path $R.DataDir 'redlarp-combos'
+    # arquivo de uma versão em que opt-copy-batch (base, Estável) ainda não existia, e arena-keep ligada
+    Set-Content (Join-Path $dir 'Old.txt') -Value 'kills-go-on=on', 'arena-keep=on', 'frame-spin=off', 'gone-flag=on'
+    $o = Read-Combo 'Old'
+    if (-not ($o -contains 'opt-copy-batch')) { Fail 'update: a new Stable flag missing from an old combination is not on' }
+    if (-not ($o -contains 'arena-keep') -or ($o -contains 'frame-spin')) { Fail 'update: explicit on/off lost' }
+    if ((Get-FlagEnv @($o))['LARP_OPT_COPY_BATCH']) { Fail 'update: an old combination turns a new base flag off' }
+    Save-Combo 'Old' $o
+    $saved = @(Get-Content (Join-Path $dir 'Old.txt') | Where-Object { $_ -notmatch '^#' })
+    if (($saved | Sort-Object) -join ',' -ne 'arena-keep=on') { Fail "save keeps only the changes: $($saved -join ',')" }
+    # uma flag que o larp.exe atual não tem continua na combinação
+    $R.ExeVars = [System.Collections.Generic.HashSet[string]]::new([string[]]@('LARP_KILLS_GO_ON'))
+    if (-not ((Read-Combo 'Old') -contains 'arena-keep')) { Fail 'a flag absent from the current exe is dropped from the combination' }
+    $R.ExeVars = $null
 } finally {
     Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
 }

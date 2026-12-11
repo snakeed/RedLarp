@@ -48,8 +48,10 @@ function Initialize-Redlarp {
     if (-not $Lang -or $Lang -eq 'auto') { $Lang = if ((Get-UICulture).Name -like 'pt*') { 'pt-BR' } else { 'en' } }
     $r.Lang = if ($Lang -like 'pt*') { 'pt-BR' } else { 'en' }
 
+    # O modo escolhido no botão vale (data\redlarp-last.txt sobrevive às atualizações); sem escolha, o do pacote.
     $modeFile = Join-Path $bin 'redlarp-mode.txt'
-    if (Test-Path $modeFile) { if ((Get-Content $modeFile -TotalCount 1).Trim() -eq 'simple') { $r.Mode = 'simple' } }
+    if ($last.mode -in 'simple', 'full') { $r.Mode = $last.mode }
+    elseif (Test-Path $modeFile) { if ((Get-Content $modeFile -TotalCount 1).Trim() -eq 'simple') { $r.Mode = 'simple' } }
 
     try { $r.Cpu = (Get-CimInstance Win32_Processor | Select-Object -First 1).Name.Trim() } catch { }
     $r.Zen5 = $r.Cpu -match 'Ryzen [3579] 9\d{3}' -or $r.Cpu -match 'Ryzen AI'
@@ -229,7 +231,7 @@ function Get-LarpExePath([string]$Choice) {
 # ------------------------------------------------------------------------------------------ última escolha
 function Read-RedlarpLast {
     $file = Join-Path $script:R.DataDir 'redlarp-last.txt'
-    $last = @{ profile = '1'; console = 'x'; exe = 'auto'; world = 'n'; intro = 'n'; ab = ''; combo = ''; lang = 'auto'; advanced = 'n'; series = ''; groupby = 'state'; area = '' }
+    $last = @{ profile = '1'; console = 'x'; exe = 'auto'; world = 'n'; intro = 'n'; ab = ''; combo = ''; lang = 'auto'; advanced = 'n'; series = ''; groupby = 'state'; area = ''; mode = '' }
     if (Test-Path $file) {
         foreach ($line in Get-Content $file -Encoding UTF8) {
             $k, $v = $line -split '=', 2
@@ -251,15 +253,17 @@ function Resolve-Id([string]$id) {
 }
 
 # Liga uma flag no conjunto: desliga as que dividem a variável e liga as Requires. Devolve as ligadas por tabela.
-function Set-FlagOn($set, [string]$id) {
+# -Any: liga mesmo que o larp.exe atual não tenha a variável (ao ler uma combinação: ela não pode perder a flag
+# só porque foi aberta com um programa mais antigo).
+function Set-FlagOn($set, [string]$id, [switch]$Any) {
     $r = $script:R
     $f = $r.ById[$id]
-    if (-not $f -or $f.Group -eq 'proibida' -or -not (Test-FlagSupported $f)) { return @() }
+    if (-not $f -or $f.Group -eq 'proibida' -or -not ($Any -or (Test-FlagSupported $f))) { return @() }
     foreach ($o in @($set)) { if ($o -ne $id -and $r.ById[$o].Var -eq $f.Var) { [void]$set.Remove($o) } }
     if (-not $set.Contains($id)) { $set.Add($id) }
     $added = @()
     foreach ($req in $f.Requires) {
-        if (-not $set.Contains($req)) { $added += $req; $added += @(Set-FlagOn $set $req) }
+        if (-not $set.Contains($req)) { $added += $req; $added += @(Set-FlagOn $set $req -Any:$Any) }
     }
     $added
 }
@@ -373,16 +377,21 @@ function Get-ComboNames {
     $names
 }
 
+# Uma combinação guarda só o que o testador mudou em relação ao Estável do catálogo. Tudo o que o arquivo não
+# cita segue o catálogo da versão instalada: uma flag nova que entra ligada no Estável (base) vem ligada, uma
+# que sai do Estável sai também, e uma flag removida do catálogo é ignorada. Arquivos antigos (lista completa)
+# e exportados continuam valendo do mesmo jeito: o que citam vale, o que não citam vem do catálogo.
 function Read-ComboFile([string]$path) {
     $r = $script:R
-    $set = [System.Collections.Generic.List[string]]::new()
+    $set = [System.Collections.Generic.List[string]]::new([string[]]$r.StableIds)
     foreach ($line in Get-Content $path -Encoding UTF8) {
         if ($line -match '^\s*#' -or -not $line.Trim()) { continue }
         # formato salvo: id=on|off ; formato exportado: id<TAB>on<TAB>status<TAB>nota
         if ($line -match '^\s*([\w\-]+)\s*=\s*(on|off)\s*$') { $id = Resolve-Id $Matches[1]; $v = $Matches[2] }
         elseif ($line -match '^([\w\-]+)\t(on|off)\b') { $id = Resolve-Id $Matches[1]; $v = $Matches[2] }
         else { continue }
-        if ($v -eq 'on' -and $r.ById.ContainsKey($id) -and $r.ById[$id].Group -ne 'proibida' -and -not $set.Contains($id)) { $set.Add($id) }
+        if (-not $r.ById.ContainsKey($id) -or $r.ById[$id].Group -eq 'proibida') { continue }
+        if ($v -eq 'on') { $null = Set-FlagOn $set $id -Any } else { $null = Set-FlagOff $set $id }
     }
     , $set
 }
@@ -394,8 +403,11 @@ function Read-Combo([string]$name) {
 function Save-Combo([string]$name, $set) {
     $dir = Get-ComboDir
     New-Item -ItemType Directory -Force $dir | Out-Null
-    Set-Content -Path (Join-Path $dir "$name.txt") -Encoding UTF8 -Value ($script:R.Listed | ForEach-Object {
+    $stable = $script:R.StableIds
+    $lines = @('# redlarp-combo v2: so o que difere do Estavel; o resto segue o catalogo da versao instalada')
+    $lines += @($script:R.Listed | Where-Object { ($set -contains $_.Id) -ne ($stable -contains $_.Id) } | ForEach-Object {
             "{0}={1}" -f $_.Id, $(if ($set -contains $_.Id) { 'on' } else { 'off' }) })
+    Set-Content -Path (Join-Path $dir "$name.txt") -Encoding UTF8 -Value $lines
 }
 function Remove-Combo([string]$name) { Remove-Item -LiteralPath (Join-Path (Get-ComboDir) "$name.txt") -ErrorAction SilentlyContinue }
 function Rename-Combo([string]$from, [string]$to) {
