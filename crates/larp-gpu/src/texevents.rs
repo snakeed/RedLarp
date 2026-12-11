@@ -1481,7 +1481,9 @@ fn complete_from(address: u64, shape: &Shape) -> u32 {
         .unwrap_or(NONE_THERE)
 }
 
-/// `LARP_FILLED_LEVELS` (on; `=0` as before), DILIH's
+/// `LARP_FILLED_LEVELS` (off by default; `1`, `on` or `true` turns it on:
+/// it changes what is sampled on the default path and has no in-game
+/// before/after yet, larpcity/larp#5405), DILIH's
 /// `DILIH_FILLED_LEVELS` and `DILIH_FILLED_WATCH` (827990626): a placed
 /// texture whose read found pages of its finer levels not there (zeros,
 /// black) is shown from the first level whose bytes were all there
@@ -1489,10 +1491,16 @@ fn complete_from(address: u64, shape: &Shape) -> u32 {
 /// changes ([`filled_read`]), and its memory is looked at again every
 /// [`WATCH_FRAMES`] frames until all its levels are there, read again once
 /// more of them are ([`filled_watch`]).
+/// Whether `LARP_FILLED_LEVELS`'s value turns it on: `1`, `on` or `true`.
+fn filled_asked(value: &str) -> bool {
+    let v = value.trim();
+    v == "1" || v.eq_ignore_ascii_case("on") || v.eq_ignore_ascii_case("true")
+}
+
 fn filled_on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = std::env::var("LARP_FILLED_LEVELS").map_or(true, |v| v.trim() != "0");
+        let on = std::env::var("LARP_FILLED_LEVELS").is_ok_and(|v| filled_asked(&v));
         tracing::info!(on, "textures: views start at the first level whose bytes are there (LARP_FILLED_LEVELS)");
         on
     })
@@ -5365,8 +5373,18 @@ pub mod mips {
 
 #[cfg(test)]
 mod filled_tests {
-    use super::shown_from_levels;
+    use super::{filled_asked, shown_from_levels};
     use super::{NEVER_READ, NONE_THERE};
+
+    #[test]
+    fn the_switch_is_off_unless_1_on_or_true() {
+        for on in ["1", "on", " ON ", "true"] {
+            assert!(filled_asked(on), "{on}");
+        }
+        for off in ["", "0", "off", "yes", "2"] {
+            assert!(!filled_asked(off), "{off}");
+        }
+    }
 
     #[test]
     fn views_start_at_the_first_level_with_bytes() {

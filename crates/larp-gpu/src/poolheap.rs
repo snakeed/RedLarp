@@ -146,12 +146,20 @@ pub(crate) fn member(object: usize, address: usize, end: usize, desc: D3D12_RESO
     if crate::regions::pool_range_of(address).is_none() {
         return;
     }
+    ANY_MEMBER.store(true, Relaxed);
     state().get_or_insert_with(State::default).members.insert(address, Member { object, end, desc, casts });
 }
 
-/// `object` at `address` ended.
+/// Whether [`member`] ever took one: until then [`gone`] has nothing to
+/// remove and skips `STATE`.
+static ANY_MEMBER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// `object` at `address` ended. Looked up whether or not `address` is in a
+/// pool now: the title may have replaced or cut the pool its member was
+/// made in, and the member must still go, or a later pool over the same
+/// addresses would lay it out.
 pub(crate) fn gone(object: usize, address: usize) {
-    if crate::regions::pool_range_of(address).is_none() {
+    if !ANY_MEMBER.load(Relaxed) {
         return;
     }
     let mut g = state();

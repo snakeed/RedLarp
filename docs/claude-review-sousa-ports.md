@@ -8,7 +8,7 @@ Documento estruturado para revisão no Claude, cobrindo todas as etapas commitad
 
 | Etapa | Commit Local | Origem (`SousaTrashBin/larp`) | Cache Shader | Escopo / Objetivo |
 |---|---|---|---|---|
-| **1a** | `f72a0cf7` | `8fa996aa` + `b05d0d57` | `Cache: NONE` | Manter última textura completa quando upload de mip falha + iniciar SRVs no primeiro nível com bytes (`LARP_FILLED_LEVELS`, ativo por padrão). |
+| **1a** | `f72a0cf7` | `8fa996aa` + `b05d0d57` | `Cache: NONE` | Manter última textura completa quando upload de mip falha + iniciar SRVs no primeiro nível com bytes (`LARP_FILLED_LEVELS`; desligado por padrão desde 2026-12-11, `=1` liga). |
 | **1b** | `92966303` | `5e7772e1` + `556806a8` + `03a8becf` (`manifest.rs`) | `Cache: NONE` | `LARP_MIP_BIAS` (`auto` / `auto-soft` / `<offset>`) nos samplers do console sob DLSS/FSR, mantendo identidade do warm manifest inalterada. |
 | **2** | `2e3e7838` | `9378635d` (adaptado sem `f16_vals`) | `Cache: FULL` | `image_get_lod` (op 81) sem leitura de VGPR de slice inexistente + `Lower::src_bits` (bitwise `abs`/`neg` em `v_mov_b32`/`v_cndmask_b32`) + `v_cvt_rpi_i32_f32` exato (`floor` + `frac >= 0.5`). |
 | **3a** | `3c97d171` | `0cc00352` + `906f87b2` | `Cache: NONE` | Tira detile de texturas carregadas da thread de placement (`larp-detile`, orçamento 256 MiB) + cria `HostTexture` de mips em thread única (`larp-mips-textures`) antes do drain. |
@@ -31,7 +31,7 @@ Documento estruturado para revisão no Claude, cobrindo todas as etapas commitad
 - **Phase 3D (`9e364897` — `transient_copy_buffer`):** Preservado intacto em `list.rs` (`copy_owned` e `owned_footprint_source`); de `a6a2be22` foram portados apenas a remoção dos `Mutex` internos de `List::state`/`uploads` e o `WAITED` `RwLock`.
 
 ### 2.2. Correções de LOD / Texturas (Etapas 1 e 2)
-- **`LARP_FILLED_LEVELS` (`f72a0cf7`):** Ativo por padrão (`=0` desativa). Se páginas de mips mais finos ainda não estão mapeadas, a SRV começa em `first_level_with_bytes` e é refeita no drain quando novos mips chegam.
+- **`LARP_FILLED_LEVELS` (`f72a0cf7`):** Desligado por padrão desde 2026-12-11 (`=1` liga; ver larpcity/larp#5405). Se páginas de mips mais finos ainda não estão mapeadas, a SRV começa em `first_level_with_bytes` e é refeita no drain quando novos mips chegam.
   - **Verificar na revisão:** Checar se o polling a cada 8 frames (`filled_watch`) adiciona overhead perceptível em cenas com muitas texturas *placed* parciais e se a remoção de `#[cfg(feature = "diagnostics")]` de `mapped_bytes` (`K32QueryWorkingSetEx`) está segura fora de diagnósticos.
 - **`LARP_MIP_BIAS` (`92966303`):** Opt-in (`unset` por padrão), `RUNTIME_ONLY` no `manifest.rs` (não invalida PSO blobs nem warm manifest). **Nota `AGENTS.md`:** Por ser nova env var `LARP_*`, documentar plano de promoção para default ou remoção após testes A/B.
 - **`image_get_lod` (`2e3e7838`):** Adaptado sem `f16_vals`/`native_f16()` (ausentes no `HEAD`).
@@ -67,6 +67,6 @@ Documento estruturado para revisão no Claude, cobrindo todas as etapas commitad
 - [x] `cargo test -p larp-shader --lib` (**112 passed; 0 failed; 4 ignored**)
 - [ ] `cargo test -p larp-gpu --lib` (pendente — a execução via `vcvars64.bat` travou no ambiente e foi cancelada; rodar manualmente no Developer PowerShell)
 - [ ] Teste em hardware AMD (wave64) e NVIDIA (wave32) validando:
-  - Nitidez/LOD de texturas de árvores e folhagens com `LARP_FILLED_LEVELS=1` (default) e `LARP_MIP_BIAS=auto-soft` / `auto`.
+  - Nitidez/LOD de texturas de árvores e folhagens com `LARP_FILLED_LEVELS=1` e `LARP_MIP_BIAS=auto-soft` / `auto`.
   - CPU frame-time / p99 e tempo de compilação de pipelines no cold load.
   - Validação D3D12 Debug Layer (sem erros de barrier/sparse/heap_buffers).

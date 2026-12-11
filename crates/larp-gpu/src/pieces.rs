@@ -750,16 +750,30 @@ fn acquire_room(len: u64) -> Option<(u32, u64, Option<crate::sparse::Span>)> {
         match existing {
             Some(found) => found,
             None => {
-                let slot = state().get_or_insert_with(State::default).reserve_slots(1)?;
-                let Some((resource, sparse)) = create_buffer_unlocked(slot, LARGE, true) else {
-                    state().get_or_insert_with(State::default).unreserve_slots(slot, 1);
-                    return None;
-                };
-                let mut g = state();
-                let s = g.get_or_insert_with(State::default);
-                s.install_buffer(slot, 1, LARGE, true, resource, sparse.clone());
-                let first = s.buffers.get_mut(&slot)?.free.as_mut()?.take(n)?;
-                (slot, first, sparse)
+                // One thread at a time makes a new large buffer (outside
+                // `STATE`, so `take()` is not held up): a thread that missed
+                // while another made one looks again once it has the lock,
+                // and takes room in that buffer instead of making a second.
+                // Large buffers are never freed, so a spare one would keep
+                // its slot of the range for the rest of the run.
+                static GROW: std::sync::Mutex<()> = std::sync::Mutex::new(());
+                let _grow = GROW.lock().unwrap_or_else(|e| e.into_inner());
+                let again = state().get_or_insert_with(State::default).reserve_units(n);
+                match again {
+                    Some(found) => found,
+                    None => {
+                        let slot = state().get_or_insert_with(State::default).reserve_slots(1)?;
+                        let Some((resource, sparse)) = create_buffer_unlocked(slot, LARGE, true) else {
+                            state().get_or_insert_with(State::default).unreserve_slots(slot, 1);
+                            return None;
+                        };
+                        let mut g = state();
+                        let s = g.get_or_insert_with(State::default);
+                        s.install_buffer(slot, 1, LARGE, true, resource, sparse.clone());
+                        let first = s.buffers.get_mut(&slot)?.free.as_mut()?.take(n)?;
+                        (slot, first, sparse)
+                    }
+                }
             }
         }
     };

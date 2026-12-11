@@ -1,20 +1,22 @@
 //! The flags of the title's file opens (`CreateFileW`, `CreateFileA`),
 //! outside DirectStorage.
 //!
-//! `LARP_FILES_BUFFERED` (on by default; `0` or `off` turns it off): the
-//! title's opens for reading (read access, no write access) that ask for
-//! `FILE_FLAG_NO_BUFFERING` lose it and gain `FILE_FLAG_SEQUENTIAL_SCAN`
-//! unless `FILE_FLAG_RANDOM_ACCESS` is set, so their reads go through the system's
-//! file cache: a second start, or a second load of the same data, reads
-//! from memory, and the cache reads ahead. Opens without
-//! `FILE_FLAG_NO_BUFFERING` keep their flags either way: the cache already
-//! serves them, and a read-ahead hint on archives read at random would
-//! only waste reads. Off: the flags are passed through as the title gave
-//! them.
+//! `LARP_FILES_BUFFERED` (off by default; `1`, `on` or `true` turns it on):
+//! the title's opens for reading (read access, no write access) that ask
+//! for `FILE_FLAG_NO_BUFFERING` lose it, so their reads go through the
+//! system's file cache: a second start, or a second load of the same data,
+//! reads from memory. No read-ahead hint is added
+//! (`FILE_FLAG_SEQUENTIAL_SCAN`): the title's archives are read at random
+//! without saying so (`FILE_FLAG_RANDOM_ACCESS`), and the cache's
+//! read-ahead on them only wastes reads and memory. Opens without `FILE_FLAG_NO_BUFFERING` keep their flags
+//! either way. Off: the flags are passed through as the title gave them.
 //!
-//! Promotion/removal plan: keep `LARP_FILES_BUFFERED` on by default with `=0`
-//! kill-switch for A/B testing on RX 9070 XT; remove the kill-switch once A/B
-//! confirms streaming gains with zero regressions.
+//! Off by default because an A/B on an RTX 5070 with an NVMe drive
+//! (larpcity/larp#5404, lixonik) measured the earlier default-on form
+//! (with the read-ahead hint) slower: 25.5 against 27.1 FPS, 0.9 ms more
+//! preparation a frame, 138 MB more private memory. Promotion/removal
+//! plan: promote only after a same-route A/B (cold and warm start, frame
+//! time p99, process commit, I/O time) shows a gain; otherwise remove it.
 //!
 //! DirectStorage's own opens do not come through here
 //! (`super::open_w_as_given`): its file handles are read at random by its
@@ -25,7 +27,9 @@ use std::sync::OnceLock;
 #[cfg(test)]
 pub(super) const OVERLAPPED: u32 = 0x4000_0000;
 pub(super) const NO_BUFFERING: u32 = 0x2000_0000;
+#[cfg(test)]
 pub(super) const RANDOM_ACCESS: u32 = 0x1000_0000;
+#[cfg(test)]
 pub(super) const SEQUENTIAL_SCAN: u32 = 0x0800_0000;
 
 /// Whether the title's opens for reading go through the file cache
@@ -43,10 +47,13 @@ pub(super) fn buffered() -> bool {
     })
 }
 
-/// Whether `LARP_FILES_BUFFERED`'s value asks for buffered reads: unset or
-/// anything but `0` and `off`.
+/// Whether `LARP_FILES_BUFFERED`'s value asks for buffered reads: `1`,
+/// `on` or `true`; unset or anything else does not.
 fn asked(value: Option<&std::ffi::OsStr>) -> bool {
-    value.is_none_or(|v| v != "0" && !v.eq_ignore_ascii_case("off"))
+    value.and_then(|v| v.to_str()).is_some_and(|v| {
+        let v = v.trim();
+        v == "1" || v.eq_ignore_ascii_case("on") || v.eq_ignore_ascii_case("true")
+    })
 }
 
 /// Whether an open with `access` reads and does not write.
@@ -67,17 +74,12 @@ fn for_reading(access: u32) -> bool {
 
 /// The flags an open is given: the title's `flags`, unless `buffered` and
 /// the open is for reading past the cache (`NO_BUFFERING`); then without
-/// `NO_BUFFERING`, and with `SEQUENTIAL_SCAN` unless `RANDOM_ACCESS` is set.
+/// `NO_BUFFERING`, and nothing added.
 pub(super) fn flags_for(access: u32, flags: u32, buffered: bool) -> u32 {
     if !buffered || flags & NO_BUFFERING == 0 || !for_reading(access) {
         return flags;
     }
-    let flags = flags & !NO_BUFFERING;
-    if flags & RANDOM_ACCESS != 0 {
-        flags
-    } else {
-        flags | SEQUENTIAL_SCAN
-    }
+    flags & !NO_BUFFERING
 }
 
 /// Says once, the first time the title opens a file for reading past the
@@ -109,13 +111,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_switch_is_on_unless_0_or_off() {
-        assert!(asked(None));
+    fn the_switch_is_off_unless_1_on_or_true() {
+        assert!(!asked(None));
         assert!(asked(Some("1".as_ref())));
-        assert!(asked(Some("yes".as_ref())));
+        assert!(asked(Some(" ON ".as_ref())));
+        assert!(asked(Some("true".as_ref())));
+        assert!(!asked(Some("yes".as_ref())));
+        assert!(!asked(Some("".as_ref())));
         assert!(!asked(Some("0".as_ref())));
         assert!(!asked(Some("off".as_ref())));
-        assert!(!asked(Some("OFF".as_ref())));
     }
 
     const GENERIC_READ: u32 = 0x8000_0000;
@@ -136,20 +140,14 @@ mod tests {
         ] {
             assert_eq!(flags_for(access, title, false), title);
         }
-        // On, for reading: buffered, scanned in order.
-        assert_eq!(
-            flags_for(GENERIC_READ, title, true),
-            OVERLAPPED | FILE_ATTRIBUTE_NORMAL | SEQUENTIAL_SCAN
-        );
-        assert_eq!(
-            flags_for(0x1, NO_BUFFERING, true),
-            SEQUENTIAL_SCAN,
-            "FILE_READ_DATA reads"
-        );
+        // On, for reading: buffered, with no read-ahead hint added.
+        assert_eq!(flags_for(GENERIC_READ, title, true), OVERLAPPED | FILE_ATTRIBUTE_NORMAL);
+        assert_eq!(flags_for(0x1, NO_BUFFERING, true), 0, "FILE_READ_DATA reads");
+        assert_eq!(flags_for(GENERIC_READ, title, true) & SEQUENTIAL_SCAN, 0);
         // Opens the cache already serves keep their flags.
         assert_eq!(flags_for(GENERIC_READ, 0, true), 0);
         assert_eq!(flags_for(GENERIC_READ, OVERLAPPED | RANDOM_ACCESS, true), OVERLAPPED | RANDOM_ACCESS);
-        // ... unless the title reads at random.
+        // A random-access hint the title gave is kept.
         assert_eq!(
             flags_for(GENERIC_READ, NO_BUFFERING | RANDOM_ACCESS, true),
             RANDOM_ACCESS
