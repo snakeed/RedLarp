@@ -2141,6 +2141,39 @@ const HOOKS: &[Hooks] = &[Hooks {
         set_max_wanted_level: Native { rva: 0x3E9_0B70, hash: 0x11DC_91E6_D75B_42D3 },
         set_police_ignore_player: Native { rva: 0x3E9_0FF0, hash: 0x3CDC_5451_252F_7504 },
         set_wanted_suppressed: Native { rva: 0x3E9_1E30, hash: 0xBD98_CF67_6638_B3A1 },
+        get_entity_heading: Native { rva: 0x3C0_9ED0, hash: 0x91D0_AAF8_3DCF_226A },
+        set_entity_heading: Native { rva: 0x3C1_3B80, hash: 0xBA3B_9AE4_30D4_63F9 },
+        set_entity_coords_no_offset: Native { rva: 0x3C1_36D0, hash: 0x53E2_5C7A_DC65_CCAE },
+        freeze_entity_position: Native { rva: 0x3C0_8A00, hash: 0x294E_68AB_8261_0485 },
+        get_vehicle_ped_is_using: Native { rva: 0x4BF_5050, hash: 0xE5D1_5782_9F6B_52FE },
+        set_vehicle_on_ground_properly: Native { rva: 0x4A9_4020, hash: 0xFE1F_80AD_8D9C_CCDA },
+        get_clock_seconds: Native { rva: 0x3CD_0F00, hash: 0x9D4A_0F7F_49EF_E541 },
+        is_clock_paused: Native { rva: 0x3CD_3E10, hash: 0xE140_157F_368C_1995 },
+        is_waypoint_active: Native { rva: 0x44C_0DE0, hash: 0x3954_A11B_DFD4_E440 },
+        get_waypoint_coords: Native { rva: 0x44B_E440, hash: 0x3C08_78C4_D64C_F2F8 },
+        request_collision_at_coord: Native { rva: 0x446_9E80, hash: 0x9D5F_CC36_F5C8_DF0E },
+        has_collision_loaded_around_position: Native { rva: 0x3C0_CEC0, hash: 0xEC63_BA54_9404_23B9 },
+        get_ground_z_and_normal: Native { rva: 0x3E8_5910, hash: 0x9CE6_1954_D5D6_3565 },
+        get_curr_weather_state: Native { rva: 0x3E8_89D0, hash: 0xCBD0_EB0D_F539_864D },
+        set_curr_weather_state: Native { rva: 0x3E9_2010, hash: 0x5E21_92A2_05C1_C357 },
+        set_vehicle_density_this_frame: Native { rva: 0x4A9_2990, hash: 0x03D8_4ECC_9F9C_8B14 },
+        set_ped_density_this_frame: Native { rva: 0x4BD_8960, hash: 0x20E1_0293_D13A_DD21 },
+        set_scenario_ped_density_this_frame: Native { rva: 0x4BD_B5E0, hash: 0x5E3F_C767_85AA_9EBC },
+        set_vehicle_density_cap: Native { rva: 0x4A9_28F0, hash: 0x5500_241F_DEFF_E663 },
+        set_wind_speed: Native { rva: 0x3E9_21A0, hash: 0x23FB_5660_2FF3_D27D },
+        set_puddle_level_override: Native { rva: 0x3E9_13A0, hash: 0x6A9F_030D_8D98_4D25 },
+        clear_puddle_level_override: Native { rva: 0x3E8_31B0, hash: 0x3A56_D3FE_817F_F82F },
+        remove_wetness: Native { rva: 0x3E8_F330, hash: 0x35DE_CF1A_3B15_507B },
+        override_ocean_beaufort_scale: Native { rva: 0x4A8_C360, hash: 0x077E_C096_03F2_1411 },
+        force_lightning_flash: Native { rva: 0x3E8_4720, hash: 0xAEF0_5F7F_C962_4A4D },
+        clear_timecycle_modifier: Native { rva: 0x3C0_66F0, hash: 0x29CB_6E04_F1C0_B50D },
+        // vmovss [rip+739EB14h], xmm0; ret: the first of the two caps
+        // _SET_VEHICLE_DENSITY_MULTIPLIER_CAP writes (title+0xA4A7D1C).
+        vehicle_density_cap_store: Function {
+            rva: 0x310_9200,
+            entry: &[0xC5, 0xFA, 0x11, 0x05, 0x14, 0xEB, 0x39, 0x07, 0xC3],
+            rip_relative: &[4],
+        },
         // push rsi; sub rsp, 7E0h.
         vehicle_spawn: Function { rva: 0x301_1D30, entry: &[0x56, 0x48, 0x81, 0xEC, 0xE0, 0x07, 0x00, 0x00], rip_relative: &[] },
         // push rsi, rdi, rbx; sub rsp, 20h.
@@ -2190,6 +2223,34 @@ pub struct Native {
 /// (entity, bool); _SET_WANTED_SUPPRESSED (bool).
 /// SET_VEHICLE_DOORS_LOCKED_FOR_ALL_PLAYERS and _REMOVE_COP_BLIP_FROM_PED
 /// do nothing in this build (their handlers only lock and unlock).
+///
+/// A place as an argument is two cells (x and y in the first, z in the
+/// second), the 16 bytes the handler moves. The ones the test scene and
+/// the teleport use (handlers read 2026-12-11; names, offsets and hashes
+/// from VISE 0.4.0's table of this build): GET_ENTITY_HEADING (entity ->
+/// f32); SET_ENTITY_HEADING (entity, f32); SET_ENTITY_COORDS_NO_OFFSET
+/// (entity, a place, bool, bool, bool, f32: eight cells);
+/// FREEZE_ENTITY_POSITION (entity, bool); GET_VEHICLE_PED_IS_USING
+/// (entity, bool -> entity); SET_VEHICLE_ON_GROUND_PROPERLY (entity, bool,
+/// i32, bool -> bool); GET_CLOCK_SECONDS (-> i32); _IS_CLOCK_PAUSED,
+/// IS_WAYPOINT_ACTIVE (-> bool); _GET_WAYPOINT_COORDS (-> a place);
+/// REQUEST_COLLISION_AT_COORD (a place); HAS_COLLISION_LOADED_AROUND_POSITION
+/// (a place -> bool); GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD (a place, f32*
+/// ground, a pointer to 16 bytes for the normal -> bool; takes no lock,
+/// fails without writing for a place out of range); GET_CURR_WEATHER_STATE
+/// (u32* previous, u32* next, f32* blend); SET_CURR_WEATHER_STATE (u32,
+/// u32, f32, bool). Population, each held a frame:
+/// SET_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME (f32: random and parked
+/// vehicles, each the least asked this frame), SET_PED_DENSITY_MULTIPLIER_THIS_FRAME
+/// (f32, stored as is), SET_SCENARIO_PED_DENSITY_MULTIPLIER_THIS_FRAME
+/// (f32, the least asked), and _SET_VEHICLE_DENSITY_MULTIPLIER_CAP (f32,
+/// both caps; above 1 the vehicle multiplier needs it). The weather's
+/// details: SET_WIND_SPEED (f32, below 0 the game's own back);
+/// _SET_PUDDLE_LEVEL_OVERRIDE (f32); _OVERRIDE_OCEAN_BEAUFORT_SCALE (i32
+/// -1 to 12, -1 the game's own; bool); _CLEAR_PUDDLE_LEVEL_OVERRIDE,
+/// _REMOVE_WETNESS, FORCE_LIGHTNING_FLASH, CLEAR_TIMECYCLE_MODIFIER (no
+/// arguments). MISC::CLEAR_AREA (a place, f32, u64 flags) is not used: its
+/// flags are a bit field not yet read.
 #[derive(Debug, Clone, Copy)]
 pub struct WorldNatives {
     pub set_weather_type: Native,
@@ -2228,6 +2289,36 @@ pub struct WorldNatives {
     pub set_max_wanted_level: Native,
     pub set_police_ignore_player: Native,
     pub set_wanted_suppressed: Native,
+    pub get_entity_heading: Native,
+    pub set_entity_heading: Native,
+    pub set_entity_coords_no_offset: Native,
+    pub freeze_entity_position: Native,
+    pub get_vehicle_ped_is_using: Native,
+    pub set_vehicle_on_ground_properly: Native,
+    pub get_clock_seconds: Native,
+    pub is_clock_paused: Native,
+    pub is_waypoint_active: Native,
+    pub get_waypoint_coords: Native,
+    pub request_collision_at_coord: Native,
+    pub has_collision_loaded_around_position: Native,
+    pub get_ground_z_and_normal: Native,
+    pub get_curr_weather_state: Native,
+    pub set_curr_weather_state: Native,
+    pub set_vehicle_density_this_frame: Native,
+    pub set_ped_density_this_frame: Native,
+    pub set_scenario_ped_density_this_frame: Native,
+    pub set_vehicle_density_cap: Native,
+    pub set_wind_speed: Native,
+    pub set_puddle_level_override: Native,
+    pub clear_puddle_level_override: Native,
+    pub remove_wetness: Native,
+    pub override_ocean_beaufort_scale: Native,
+    pub force_lightning_flash: Native,
+    pub clear_timecycle_modifier: Native,
+    /// What _SET_VEHICLE_DENSITY_MULTIPLIER_CAP calls first: one RIP-relative
+    /// store of the cap (its first `rip_relative` displacement), read before
+    /// a population above 1 raises it, so it can be put back.
+    pub vehicle_density_cap_store: Function,
     /// `cheat_spawn_vehicle(model)`: what the title's vehicle cheats call
     /// (handlers 8, 9 and 11 to 15 of its cheat table, title+0x63B6D10,
     /// each `mov rcx, key; call`) with a model's key, the low 64 bits of

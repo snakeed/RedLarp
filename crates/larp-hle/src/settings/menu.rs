@@ -920,6 +920,15 @@ pub(super) fn change(s: &mut State, o: usize, to: Pick) {
         }
         When::Start(why) => format!("at the next start ({why})"),
     };
+    // What the World page changed is the game's again: its rows show
+    // their defaults.
+    if def.target == Target::World(larp_game::settings::World::Restore) {
+        for other in s.opts.iter_mut().filter(|o| matches!(o.def.target, Target::World(_))) {
+            other.wanted = None;
+            other.running = None;
+        }
+    }
+    let opt = &s.opts[o];
     println!(
         "settings       menu: {} {} -> {}, {when}; {saved}",
         def.key,

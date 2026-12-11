@@ -623,6 +623,9 @@ pub fn requested_resolution() -> Option<(u32, u32)> {
 }
 
 pub fn load(path: PathBuf) {
+    if let Some(folder) = path.parent() {
+        crate::world::set_folder(folder);
+    }
     let text = match read_text(&path) {
         Ok(text) => text,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {

@@ -116,6 +116,30 @@ pub enum World {
     NoRagdoll,
     /// The player's weapons never reload (on) or do.
     InfiniteAmmo,
+    /// Writes where the player is, the heading and the game's time to the
+    /// log (the page's status line shows them while it is open).
+    Where,
+    /// The player, with the vehicle they use, to the map's waypoint.
+    Teleport,
+    /// Keeps the test scene (place, heading, time, weather) in slot 1 + index.
+    SceneSave,
+    /// Puts the test scene of slot 1 + index back, the clock stopped and
+    /// the weather frozen.
+    SceneLoad,
+    /// Traffic and people: [`POPULATIONS`] by index, held every frame;
+    /// default the game's own.
+    Population,
+    /// The wind: [`WINDS`] (m/s) by index; default the game's own.
+    Wind,
+    /// The puddles: [`PUDDLES`] by index; default the game's own.
+    Puddles,
+    /// The ocean's waves: [`WAVES`] (Beaufort) by index; default the game's own.
+    Waves,
+    /// 0 a lightning flash, 1 everything dried at once, 2 the post-effect
+    /// modifier (timecycle) the game has on cleared.
+    Effects,
+    /// Everything this page changed given back to the game.
+    Restore,
 }
 
 impl Target {
@@ -140,7 +164,7 @@ impl Target {
             Target::Language => Some("auto"),
             Target::FirstPerson => Some("off"),
             Target::DepthOfField => Some("on"),
-            Target::World(World::Weather) => Some("dynamic"),
+            Target::World(World::Weather | World::Population | World::Wind | World::Puddles | World::Waves) => Some("dynamic"),
             Target::World(
                 World::WeatherFrozen
                 | World::ClockPaused
@@ -287,6 +311,21 @@ pub const CLOCK_TIMES: &[(i32, i32)] = &[(6, 0), (12, 0), (18, 30), (0, 0)];
 
 /// The game speeds the `time_scale` option offers, after its default of 1.
 pub const TIME_SCALES: &[f32] = &[0.5, 0.25];
+
+/// The multipliers of traffic and people the `population` option offers.
+pub const POPULATIONS: &[f32] = &[0.0, 0.5, 2.0, 3.0];
+
+/// The wind speeds (m/s) the `wind` option offers.
+pub const WINDS: &[f32] = &[0.0, 5.0, 15.0, 30.0];
+
+/// The puddle levels the `puddles` option offers.
+pub const PUDDLES: &[f32] = &[0.0, 0.5, 1.0];
+
+/// The ocean states (Beaufort, 0 to 12) the `waves` option offers.
+pub const WAVES: &[i32] = &[0, 6, 12];
+
+/// The test scene slots `scene_save` and `scene_load` offer.
+const SCENE_SLOTS: &[Choice] = &[c("1", 0.0), c("2", 1.0), c("3", 2.0), c("4", 3.0)];
 
 const fn world(key: &'static str, label: &'static str, about: &'static str, what: World, choices: &'static [Choice]) -> Setting {
     Setting { key, page: Page::World, label, about, target: Target::World(what), choices, when: When::Now, env: None }
@@ -620,6 +659,69 @@ pub const SETTINGS: &[Setting] = &[
     ),
     world("clock_paused", "Stop the clock", "Stops the game's clock; off lets it run again.", World::ClockPaused, SWITCH),
     world("time_scale", "Game speed", "Slow motion: the whole game at half or a quarter of its speed; default is normal speed.", World::TimeScale, &[c("0.5x", 0.0), c("0.25x", 1.0)]),
+    world(
+        "where",
+        "Where am I",
+        "The line below shows the player's place, heading and the game's time while this page is open; pick it to write them to the log.",
+        World::Where,
+        &[c("log", 0.0)],
+    ),
+    world(
+        "teleport",
+        "Teleport",
+        "The player, with the vehicle they use, to the map's waypoint. Waits up to 5 s for the ground there to load.",
+        World::Teleport,
+        &[c("waypoint", 0.0)],
+    ),
+    world(
+        "scene_save",
+        "Save test scene",
+        "Keeps where the player is, the heading, the time and the weather in a slot (world_scenes.ini beside the settings file).",
+        World::SceneSave,
+        SCENE_SLOTS,
+    ),
+    world(
+        "scene_load",
+        "Load test scene",
+        "Puts the player back where the slot was saved, with its time and weather, the clock stopped and the weather frozen: the same picture for each run of an A/B test.",
+        World::SceneLoad,
+        SCENE_SLOTS,
+    ),
+    world(
+        "population",
+        "Traffic and people",
+        "How many cars and people the game puts around, held every frame: 0x empties the streets (CPU load down), 2x and 3x fill them; default gives the game its own.",
+        World::Population,
+        &[c("0x", 0.0), c("0.5x", 1.0), c("2x", 2.0), c("3x", 3.0)],
+    ),
+    world(
+        "wind",
+        "Wind",
+        "Holds the wind at a speed (m/s); default gives the game its own.",
+        World::Wind,
+        &[c("calm", 0.0), c("5 m/s", 1.0), c("15 m/s", 2.0), c("30 m/s", 3.0)],
+    ),
+    world(
+        "puddles",
+        "Puddles",
+        "Holds the puddles on the ground at a level; default gives the game its own.",
+        World::Puddles,
+        &[c("dry", 0.0), c("half", 1.0), c("full", 2.0)],
+    ),
+    world(
+        "waves",
+        "Ocean waves",
+        "Holds the ocean at a Beaufort scale (0 calm, 12 hurricane); default gives the game its own.",
+        World::Waves,
+        &[c("calm", 0.0), c("6", 1.0), c("12", 2.0)],
+    ),
+    world(
+        "world_effects",
+        "Effects",
+        "A lightning flash, everything dried at once, or the post-effect (timecycle) modifier the game has on cleared, to tell its artefacts from others. Pick it again to repeat.",
+        World::Effects,
+        &[c("lightning", 0.0), c("dry_now", 1.0), c("clear_postfx", 2.0)],
+    ),
     spawn("spawn_cars", "Spawn: car", crate::vehicles::CARS),
     spawn("spawn_bikes", "Spawn: motorcycle or bicycle", crate::vehicles::BIKES),
     spawn("spawn_boats", "Spawn: boat", crate::vehicles::BOATS),
@@ -662,6 +764,13 @@ pub const SETTINGS: &[Setting] = &[
     world("invincible", "Invincible", "The player takes no damage. The game may end it (death, a switch of character): pick it again.", World::Invincible, SWITCH),
     world("no_ragdoll", "Never fall over", "The player keeps their feet when hit or bumped.", World::NoRagdoll, SWITCH),
     world("infinite_ammo", "Infinite ammo", "The player's weapons never need reloading.", World::InfiniteAmmo, SWITCH),
+    world(
+        "restore_world",
+        "Restore everything",
+        "Gives the game back what this page changed: weather, clock, game speed, population, wind, puddles, waves and the player's and vehicle's switches.",
+        World::Restore,
+        &[c("all", 0.0)],
+    ),
     Setting {
         key: "scaling_mode",
         page: Page::Picture,
